@@ -24,6 +24,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     var uri by mutableStateOf<Uri?>(null)
         private set
+    var isPhoto by mutableStateOf(false)
+        private set
     var clip by mutableStateOf<AsciiClip?>(null)
         private set
     var params by mutableStateOf(BuildParams())
@@ -57,14 +59,43 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         debounceJob?.cancel()
         debounceJob = viewModelScope.launch {
             delay(600)
-            scan()
+            if (isPhoto) scanPhoto() else scan()
         }
     }
 
     fun pick(u: Uri) {
         uri = u
+        isPhoto = false
         debounceJob?.cancel()
         scan()
+    }
+
+    fun pickPhoto(u: Uri) {
+        uri = u
+        isPhoto = true
+        debounceJob?.cancel()
+        scanPhoto()
+    }
+
+    private fun scanPhoto() {
+        val u = uri ?: return
+        val p = params
+        scanJob?.cancel()
+        val token = ++scanToken
+        scanProgress = 0f
+        scanJob = viewModelScope.launch {
+            val started = System.nanoTime()
+            try {
+                clip = PhotoBuilder.build(ctx, u, p) { if (token == scanToken) scanProgress = it }
+                scanSeconds = (System.nanoTime() - started) / 1e9f
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                message = "Не удалось прочитать изображение: ${e.message}"
+            } finally {
+                if (token == scanToken) scanProgress = null
+            }
+        }
     }
 
     private fun scan() {
@@ -103,6 +134,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 onReady()
             } catch (e: Throwable) {
                 message = "Не удалось сохранить обои: ${e.message}"
+            }
+        }
+    }
+
+    fun exportPng(shortSide: Int) {
+        val c = clip ?: return
+        val s = style
+        exportProgress = 0f
+        exportJob = viewModelScope.launch {
+            val started = System.nanoTime()
+            try {
+                PngExporter.export(ctx, c, s, shortSide) { exportProgress = it }
+                val sec = (System.nanoTime() - started) / 1e9f
+                message = "PNG сохранён в Pictures/ASCII Wall (%.1f с)".format(sec)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                message = "Ошибка экспорта: ${e.message}"
+            } finally {
+                exportProgress = null
             }
         }
     }
