@@ -1,0 +1,111 @@
+package dev.asciiwall
+
+import android.app.Application
+import android.content.Context
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+    private val ctx: Application get() = getApplication()
+    private val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    var uri by mutableStateOf<Uri?>(null)
+        private set
+    var clip by mutableStateOf<AsciiClip?>(null)
+        private set
+    var params by mutableStateOf(BuildParams())
+    var scanned by mutableStateOf<BuildParams?>(null)
+        private set
+    var style by mutableStateOf(RenderSettings.fromJson(prefs.getString(PREF_STYLE, null)))
+        private set
+    var scanProgress by mutableStateOf<Float?>(null)
+        private set
+    var exportProgress by mutableStateOf<Float?>(null)
+        private set
+    var message by mutableStateOf<String?>(null)
+
+    private var job: Job? = null
+
+    val dirty: Boolean get() = clip != null && scanned != params
+    val busy: Boolean get() = scanProgress != null || exportProgress != null
+
+    fun updateStyle(s: RenderSettings) {
+        style = s
+        prefs.edit().putString(PREF_STYLE, s.toJson()).apply()
+    }
+
+    fun pick(u: Uri) {
+        uri = u
+        scan()
+    }
+
+    fun scan() {
+        val u = uri ?: return
+        val p = params
+        job?.cancel()
+        scanProgress = 0f
+        job = viewModelScope.launch {
+            try {
+                val c = ClipBuilder.build(ctx, u, p) { scanProgress = it }
+                clip = c
+                scanned = p
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                message = "Не удалось прочитать видео: ${e.message}"
+            } finally {
+                scanProgress = null
+            }
+        }
+    }
+
+    /** Сохраняет клип и стиль для сервиса обоев. После этого UI открывает системный выбор обоев. */
+    fun saveForWallpaper(onReady: () -> Unit) {
+        val c = clip ?: return
+        val s = style
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    c.save(File(ctx.filesDir, WALLPAPER_FILE))
+                    prefs.edit().putString(PREF_WALL_STYLE, s.toJson()).apply()
+                }
+                onReady()
+            } catch (e: Throwable) {
+                message = "Не удалось сохранить обои: ${e.message}"
+            }
+        }
+    }
+
+    fun exportMp4(withAudio: Boolean, shortSide: Int) {
+        val c = clip ?: return
+        val s = style
+        val src = if (withAudio) uri else null
+        exportProgress = 0f
+        job = viewModelScope.launch {
+            try {
+                Mp4Exporter.export(ctx, c, s, src, shortSide) { exportProgress = it }
+                message = "Готово: Movies/ASCII Wall"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                message = "Ошибка экспорта: ${e.message}"
+            } finally {
+                exportProgress = null
+            }
+        }
+    }
+
+    fun cancel() {
+        job?.cancel()
+    }
+}

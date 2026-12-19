@@ -1,0 +1,153 @@
+package dev.asciiwall
+
+import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
+
+/** Ширина символа / высота символа в моноширинном шрифте. */
+const val CELL_ASPECT = 0.55f
+
+const val PREFS_NAME = "ascii_wall"
+const val PREF_STYLE = "style"
+const val PREF_WALL_STYLE = "wall_style"
+const val WALLPAPER_FILE = "wallpaper.asc"
+
+enum class AspectMode(val label: String) {
+    SOURCE("Как в видео"),
+    PHONE("Экран телефона"),
+    WIDE("16:9"),
+}
+
+/** Параметры «сканирования» видео. Меняются — нужно пересканировать. */
+data class BuildParams(
+    val cols: Int = 90,
+    val fps: Int = 15,
+    val seconds: Int = 12,
+    val aspect: AspectMode = AspectMode.PHONE,
+)
+
+/** Параметры внешнего вида. Применяются мгновенно, без пересканирования. */
+data class RenderSettings(
+    val charset: Int = 0,
+    val palette: Int = 1,
+    val contrast: Float = 1.2f,
+    val brightness: Float = 0f,
+    val invert: Boolean = false,
+    val glow: Float = 0.5f,
+) {
+    fun toJson(): String = JSONObject()
+        .put("charset", charset)
+        .put("palette", palette)
+        .put("contrast", contrast.toDouble())
+        .put("brightness", brightness.toDouble())
+        .put("invert", invert)
+        .put("glow", glow.toDouble())
+        .toString()
+
+    companion object {
+        fun fromJson(s: String?): RenderSettings {
+            if (s.isNullOrBlank()) return RenderSettings()
+            return try {
+                val j = JSONObject(s)
+                val d = RenderSettings()
+                RenderSettings(
+                    charset = j.optInt("charset", d.charset).coerceIn(0, Looks.ramps.lastIndex),
+                    palette = j.optInt("palette", d.palette).coerceIn(0, Looks.paletteNames.lastIndex),
+                    contrast = j.optDouble("contrast", d.contrast.toDouble()).toFloat(),
+                    brightness = j.optDouble("brightness", d.brightness.toDouble()).toFloat(),
+                    invert = j.optBoolean("invert", d.invert),
+                    glow = j.optDouble("glow", d.glow.toDouble()).toFloat(),
+                )
+            } catch (e: Exception) {
+                RenderSettings()
+            }
+        }
+    }
+}
+
+object Looks {
+    val charsetNames = listOf("Классика", "Плотный", "Блоки", "Минимум", "Бинарный")
+    val ramps = listOf(
+        " .:-=+*#%@",
+        " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@\$",
+        " ░▒▓█",
+        " .oO@",
+        " 01",
+    )
+
+    val paletteNames = listOf("Белый", "Фосфор", "Янтарь", "Лёд", "Цвет видео")
+    const val PALETTE_ORIGINAL = 4
+    val paletteColors = intArrayOf(
+        0xFFE8EAE6.toInt(),
+        0xFF6BF2A0.toInt(),
+        0xFFFFB454.toInt(),
+        0xFF8FD3FF.toInt(),
+        0xFFFFFFFF.toInt(),
+    )
+}
+
+/**
+ * Последовательность ASCII-кадров. Кадр = [яркость: cells байт][RGB: cells*3 байт].
+ * Символы и цвета выбираются уже при отрисовке, поэтому стиль можно менять на лету.
+ */
+class AsciiClip(
+    val cols: Int,
+    val rows: Int,
+    val fps: Float,
+    val aspect: Float,
+    val frames: List<ByteArray>,
+) {
+    val cells: Int get() = cols * rows
+    val frameCount: Int get() = frames.size
+    val durationUs: Long get() = (frameCount * 1_000_000.0 / fps).toLong()
+
+    fun save(file: File) {
+        val tmp = File(file.path + ".tmp")
+        DataOutputStream(BufferedOutputStream(GZIPOutputStream(FileOutputStream(tmp), 1 shl 16))).use { o ->
+            o.writeInt(MAGIC)
+            o.writeInt(cols)
+            o.writeInt(rows)
+            o.writeInt(frames.size)
+            o.writeFloat(fps)
+            o.writeFloat(aspect)
+            for (f in frames) o.write(f)
+        }
+        if (file.exists()) file.delete()
+        tmp.renameTo(file)
+    }
+
+    companion object {
+        private const val MAGIC = 0x41534331
+
+        fun load(file: File): AsciiClip? {
+            if (!file.exists()) return null
+            return try {
+                DataInputStream(BufferedInputStream(GZIPInputStream(FileInputStream(file), 1 shl 16))).use { i ->
+                    if (i.readInt() != MAGIC) return null
+                    val cols = i.readInt()
+                    val rows = i.readInt()
+                    val count = i.readInt()
+                    val fps = i.readFloat()
+                    val aspect = i.readFloat()
+                    val size = cols * rows * 4
+                    val frames = ArrayList<ByteArray>(count)
+                    repeat(count) {
+                        val b = ByteArray(size)
+                        i.readFully(b)
+                        frames.add(b)
+                    }
+                    AsciiClip(cols, rows, fps, aspect, frames)
+                }
+            } catch (e: Exception) {
+                null
+            }
+        }
+    }
+}
