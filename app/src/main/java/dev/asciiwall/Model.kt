@@ -46,6 +46,7 @@ data class RenderSettings(
     val invert: Boolean = false,
     val glow: Float = 0.5f,
     val glyphPackId: String = "english",
+    val customGlyphs: String = "",
 ) {
     fun toJson(): String = JSONObject()
         .put("charset", charset)
@@ -55,6 +56,7 @@ data class RenderSettings(
         .put("invert", invert)
         .put("glow", glow.toDouble())
         .put("glyphPackId", glyphPackId)
+        .put("customGlyphs", customGlyphs)
         .toString()
 
     companion object {
@@ -73,6 +75,7 @@ data class RenderSettings(
                     glyphPackId = j.optString("glyphPackId", d.glyphPackId).let { id ->
                         if (GlyphPacks.all.any { it.id == id }) id else "english"
                     },
+                    customGlyphs = j.optString("customGlyphs", d.customGlyphs).take(2000),
                 )
             } catch (e: Exception) {
                 RenderSettings()
