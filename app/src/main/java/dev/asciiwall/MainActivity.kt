@@ -426,10 +426,13 @@ private fun StyleTab(vm: MainViewModel) {
                         }
                     }
                 }
-                if (s.glyphPackId == pack.id) {
-                    Text("выбран", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
-                } else if (installed) {
-                    TextButton(onClick = { vm.updateStyle(s.copy(glyphPackId = pack.id)) }) { Text("выбрать") }
+                if (installed) {
+                    androidx.compose.material3.Checkbox(
+                        checked = s.glyphPackId == pack.id,
+                        onCheckedChange = { checked ->
+                            vm.updateStyle(s.copy(glyphPackId = if (checked) pack.id else "english"))
+                        },
+                    )
                 } else {
                     TextButton(onClick = { vm.downloadGlyphPack(pack.id) }, enabled = !downloading) {
                         Text(if (downloading) "загрузка" else "загрузить")
