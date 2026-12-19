@@ -2,6 +2,8 @@ name: Build APK
 
 on:
   push:
+    branches:
+      - feature/rust-engine
   workflow_dispatch:
 
 jobs:
@@ -12,8 +14,12 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
-      - uses: android-actions/setup-android@v3
+          java-version: "17"
+          cache: gradle
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
       - name: Install Android NDK
         run: |
           sdkmanager "ndk;27.0.12077973"
@@ -22,12 +28,15 @@ jobs:
         run: |
           rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
           cargo install cargo-ndk --locked
-      - uses: gradle/actions/setup-gradle@v4
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.11.1
       - name: Assemble debug APK
         run: gradle assembleDebug --stacktrace
-      - uses: actions/upload-artifact@v4
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
           name: AsciiWall-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
