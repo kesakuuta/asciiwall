@@ -8,6 +8,7 @@ import java.io.DataOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.util.zip.Deflater
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 
@@ -82,6 +83,7 @@ object Looks {
         " 01",
     )
 
+    const val BLOCKS_INDEX = 2
     val paletteNames = listOf("Белый", "Фосфор", "Янтарь", "Лёд", "Цвет видео")
     const val PALETTE_ORIGINAL = 4
     val paletteColors = intArrayOf(
@@ -110,7 +112,10 @@ class AsciiClip(
 
     fun save(file: File) {
         val tmp = File(file.path + ".tmp")
-        DataOutputStream(BufferedOutputStream(GZIPOutputStream(FileOutputStream(tmp), 1 shl 16))).use { o ->
+        val gz = object : GZIPOutputStream(FileOutputStream(tmp), 1 shl 16) {
+            init { def.setLevel(Deflater.BEST_SPEED) }
+        }
+        DataOutputStream(BufferedOutputStream(gz, 1 shl 16)).use { o ->
             o.writeInt(MAGIC)
             o.writeInt(cols)
             o.writeInt(rows)

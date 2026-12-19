@@ -11,6 +11,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -19,12 +20,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx: Application get() = getApplication()
     private val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    val demo: AsciiClip by lazy { Demo.clip() }
+
     var uri by mutableStateOf<Uri?>(null)
         private set
     var clip by mutableStateOf<AsciiClip?>(null)
         private set
     var params by mutableStateOf(BuildParams())
-    var scanned by mutableStateOf<BuildParams?>(null)
         private set
     var style by mutableStateOf(RenderSettings.fromJson(prefs.getString(PREF_STYLE, null)))
         private set
@@ -32,11 +34,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var exportProgress by mutableStateOf<Float?>(null)
         private set
+    var scanSeconds by mutableStateOf<Float?>(null)
+        private set
     var message by mutableStateOf<String?>(null)
 
-    private var job: Job? = null
+    private var scanToken = 0
+    private var scanJob: Job? = null
+    private var exportJob: Job? = null
+    private var debounceJob: Job? = null
 
-    val dirty: Boolean get() = clip != null && scanned != params
     val busy: Boolean get() = scanProgress != null || exportProgress != null
 
     fun updateStyle(s: RenderSettings) {
@@ -44,27 +50,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putString(PREF_STYLE, s.toJson()).apply()
     }
 
+    /** Параметры сканирования: после паузы 600 мс видео пересканируется само. */
+    fun updateParams(p: BuildParams) {
+        params = p
+        if (uri == null) return
+        debounceJob?.cancel()
+        debounceJob = viewModelScope.launch {
+            delay(600)
+            scan()
+        }
+    }
+
     fun pick(u: Uri) {
         uri = u
+        debounceJob?.cancel()
         scan()
     }
 
-    fun scan() {
+    private fun scan() {
         val u = uri ?: return
         val p = params
-        job?.cancel()
+        scanJob?.cancel()
+        val token = ++scanToken
         scanProgress = 0f
-        job = viewModelScope.launch {
+        scanJob = viewModelScope.launch {
+            val started = System.nanoTime()
             try {
-                val c = ClipBuilder.build(ctx, u, p) { scanProgress = it }
-                clip = c
-                scanned = p
+                val r = ClipBuilder.build(ctx, u, p) { if (token == scanToken) scanProgress = it }
+                clip = r.clip
+                scanSeconds = (System.nanoTime() - started) / 1e9f
+                if (r.note != null) message = r.note
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
                 message = "Не удалось прочитать видео: ${e.message}"
             } finally {
-                scanProgress = null
+                if (token == scanToken) scanProgress = null
             }
         }
     }
@@ -91,10 +112,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val s = style
         val src = if (withAudio) uri else null
         exportProgress = 0f
-        job = viewModelScope.launch {
+        exportJob = viewModelScope.launch {
+            val started = System.nanoTime()
             try {
                 Mp4Exporter.export(ctx, c, s, src, shortSide) { exportProgress = it }
-                message = "Готово: Movies/ASCII Wall"
+                val sec = (System.nanoTime() - started) / 1e9f
+                message = "Сохранено в Movies/ASCII Wall (%.1f с)".format(sec)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -105,7 +128,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun cancel() {
-        job?.cancel()
+    fun cancelScan() {
+        scanToken++
+        scanJob?.cancel()
+        scanProgress = null
+    }
+
+    fun cancelExport() {
+        exportJob?.cancel()
     }
 }

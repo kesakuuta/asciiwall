@@ -4,8 +4,6 @@ import android.app.WallpaperManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas as AndroidCanvas
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -13,58 +11,76 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.Canvas
 import androidx.lifecycle.viewmodel.compose.viewModel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
@@ -74,6 +90,8 @@ class MainActivity : ComponentActivity() {
         setContent { AsciiTheme { Root() } }
     }
 }
+
+private val Mono = FontFamily.Monospace
 
 @Composable
 fun Root(vm: MainViewModel = viewModel()) {
@@ -91,83 +109,141 @@ fun Root(vm: MainViewModel = viewModel()) {
     }
     val pickVideo = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
 
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var exportRes by rememberSaveable { mutableIntStateOf(0) }
+    var withAudio by rememberSaveable { mutableStateOf(true) }
+    val clip = vm.clip
+
+    val setWallpaper = {
+        vm.saveForWallpaper {
+            val change = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).putExtra(
+                WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
+                ComponentName(ctx, AsciiWallpaperService::class.java),
+            )
+            try {
+                ctx.startActivity(change)
+            } catch (e: ActivityNotFoundException) {
+                try {
+                    ctx.startActivity(Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER))
+                } catch (e2: ActivityNotFoundException) {
+                    vm.message = "На этом устройстве нет выбора живых обоев"
+                }
+            }
+        }
+    }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snack) },
         containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            if (clip != null) {
+                ActionBar(
+                    vm = vm,
+                    onWallpaper = setWallpaper,
+                    onExport = { vm.exportMp4(withAudio, if (exportRes == 0) 720 else 1080) },
+                )
+            }
+        },
     ) { pad ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(pad),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("ASCII Wall", style = MaterialTheme.typography.headlineMedium)
-                    Text(
-                        "Видео в символы. Обои или MP4.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            item { PreviewBox(vm) }
-            item {
-                Button(
-                    onClick = pickVideo,
-                    enabled = !vm.busy,
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
-                ) { Text(if (vm.clip == null) "Выбрать видео" else "Выбрать другое видео") }
-            }
-            if (vm.clip != null) {
-                item { StyleCard(vm) }
-                item { ScanCard(vm) }
-                item { OutputCard(vm, onWallpaper = {
-                    vm.saveForWallpaper {
-                        val change = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).putExtra(
-                            WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
-                            ComponentName(ctx, AsciiWallpaperService::class.java),
-                        )
-                        try {
-                            ctx.startActivity(change)
-                        } catch (e: ActivityNotFoundException) {
-                            try {
-                                ctx.startActivity(Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER))
-                            } catch (e2: ActivityNotFoundException) {
-                                vm.message = "На этом устройстве нет выбора живых обоев"
-                            }
+        BoxWithConstraints(Modifier.fillMaxSize().padding(pad)) {
+            val previewH = (maxHeight * 0.40f).coerceIn(220.dp, 400.dp)
+            Column(Modifier.fillMaxSize()) {
+                Header(hasVideo = clip != null, busy = vm.busy, onPick = pickVideo)
+                Preview(vm, previewH, onEmptyClick = pickVideo)
+                StatusLine(vm)
+
+                if (clip == null) {
+                    Empty(onPick = pickVideo)
+                } else {
+                    PrimaryTabRow(
+                        selectedTabIndex = tab,
+                        containerColor = Color.Transparent,
+                    ) {
+                        listOf("Стиль", "Видео", "Экспорт").forEachIndexed { i, t ->
+                            Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) })
                         }
                     }
-                }) }
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                    ) {
+                        when (tab) {
+                            0 -> StyleTab(vm)
+                            1 -> VideoTab(vm)
+                            else -> ExportTab(
+                                clip = clip,
+                                res = exportRes,
+                                onRes = { exportRes = it },
+                                audio = withAudio,
+                                onAudio = { withAudio = it },
+                            )
+                        }
+                    }
+                }
             }
         }
     }
 }
 
+// ------------------------------------------------------------------ шапка и превью
+
 @Composable
-private fun PreviewBox(vm: MainViewModel) {
+private fun Header(hasVideo: Boolean, busy: Boolean, onPick: () -> Unit) {
+    val cursor by rememberInfiniteTransition(label = "cursor").animateFloat(
+        initialValue = 1f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(tween(600), RepeatMode.Reverse),
+        label = "cursorAlpha",
+    )
+    Row(
+        Modifier.fillMaxWidth().height(64.dp).padding(start = 20.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "ascii_wall",
+                fontFamily = Mono,
+                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.titleLarge,
+            )
+            Box(
+                Modifier
+                    .padding(start = 4.dp)
+                    .size(width = 10.dp, height = 20.dp)
+                    .alpha(cursor)
+                    .background(MaterialTheme.colorScheme.primary),
+            )
+        }
+        if (hasVideo) {
+            TextButton(onClick = onPick, enabled = !busy) { Text("Другое видео") }
+        }
+    }
+}
+
+@Composable
+private fun Preview(vm: MainViewModel, height: androidx.compose.ui.unit.Dp, onEmptyClick: () -> Unit) {
     val clip = vm.clip
-    val ratio = clip?.aspect ?: 0.5625f
-    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val maxH = 440.dp
-        val boxW = if (ratio > maxWidth / maxH) maxWidth else maxH * ratio
-        val boxH = boxW / ratio
+    val shown = clip ?: vm.demo
+    val ratio = shown.aspect
+    BoxWithConstraints(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
+        val availW = maxWidth - 32.dp
+        val boxH = min(height.value, availW.value / ratio).dp
+        val boxW = boxH * ratio
         Box(
             modifier = Modifier
                 .width(boxW)
                 .height(boxH)
-                .clip(RoundedCornerShape(24.dp))
-                .background(Color(0xFF050706)),
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color(0xFF050706))
+                .then(if (clip == null) Modifier.clickable(onClick = onEmptyClick) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
-            if (clip != null) {
-                AsciiPreview(clip, vm.style, Modifier.fillMaxSize())
-            } else {
-                Text(
-                    "Видео не выбрано",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            AsciiView(shown, vm.style, Modifier.fillMaxSize())
+
             val p = vm.scanProgress
             if (p != null) {
                 Box(
@@ -179,9 +255,13 @@ private fun PreviewBox(vm: MainViewModel) {
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text("Сканирую кадры  ${(p * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "сканирую  ${(p * 100).roundToInt()}%",
+                            fontFamily = Mono,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                         LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
-                        OutlinedButton(onClick = { vm.cancel() }) { Text("Отмена") }
+                        OutlinedButton(onClick = { vm.cancelScan() }) { Text("Отмена") }
                     }
                 }
             }
@@ -190,48 +270,210 @@ private fun PreviewBox(vm: MainViewModel) {
 }
 
 @Composable
-private fun AsciiPreview(clip: AsciiClip, style: RenderSettings, modifier: Modifier) {
-    val outW = 540
-    val outH = (outW / clip.aspect).roundToInt().coerceAtLeast(64)
-    val bmp = remember(clip) { Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888) }
-    val renderer = remember(clip) { AsciiRenderer(clip, style, outW, outH) }
-    var tick by remember { mutableIntStateOf(0) }
+private fun StatusLine(vm: MainViewModel) {
+    val c = vm.clip
+    val text = if (c == null) {
+        "демо"
+    } else {
+        val dur = c.frameCount / c.fps
+        buildString {
+            append("${c.cols}×${c.rows} · ${c.fps.roundToInt()} fps · ${c.frameCount} кадр. · %.1f с".format(dur))
+            vm.scanSeconds?.let { append(" · скан %.1f с".format(it)) }
+        }
+    }
+    Text(
+        text,
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp),
+        fontFamily = Mono,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+    )
+}
 
-    LaunchedEffect(clip, style) {
-        renderer.settings = style
-        val canvas = AndroidCanvas(bmp)
-        var i = 0
-        while (isActive) {
-            renderer.draw(canvas, i)
-            tick++
-            i++
-            delay((1000f / clip.fps).toLong())
+/** Рисует клип прямо на Canvas Compose (аппаратный, чёткий в любом размере), кадр берётся по времени. */
+@Composable
+private fun AsciiView(clip: AsciiClip, style: RenderSettings, modifier: Modifier) {
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val renderer = remember(clip, size) {
+        if (size.width > 0 && size.height > 0) AsciiRenderer(clip, style, size.width, size.height) else null
+    }
+    var frame by remember(clip) { mutableIntStateOf(0) }
+
+    LaunchedEffect(clip) {
+        val start = withFrameNanos { it }
+        while (true) {
+            withFrameNanos { now ->
+                val f = (((now - start) / 1e9) * clip.fps).toInt() % clip.frameCount
+                if (f != frame) frame = f
+            }
         }
     }
 
-    Canvas(modifier) {
-        val t = tick
-        if (t >= 0) {
-            drawIntoCanvas {
-                drawImage(
-                    bmp.asImageBitmap(),
-                    dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
-                )
-            }
+    Canvas(modifier.onSizeChanged { size = it }) {
+        val r = renderer
+        if (r != null) {
+            r.settings = style
+            r.draw(drawContext.canvas.nativeCanvas, frame)
         }
     }
 }
 
 @Composable
-private fun SectionCard(title: String, content: @Composable () -> Unit) {
-    Card(
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+private fun Empty(onPick: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            content()
+        Text(
+            "Видео превращается в символы. Результат можно поставить на обои или сохранить в MP4.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+        Button(onClick = onPick, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+            Text("Выбрать видео")
         }
+    }
+}
+
+// ------------------------------------------------------------------ вкладки
+
+@Composable
+private fun StyleTab(vm: MainViewModel) {
+    val s = vm.style
+    Group("Символы") {
+        ChipRow(Looks.charsetNames, s.charset) { vm.updateStyle(s.copy(charset = it)) }
+    }
+    Group("Цвет  ·  ${Looks.paletteNames[s.palette]}") {
+        PaletteRow(s.palette) { vm.updateStyle(s.copy(palette = it)) }
+    }
+    Group("Тон") {
+        LabeledSlider("Контраст", "%.2f".format(s.contrast), s.contrast, 0.5f..2.5f) {
+            vm.updateStyle(s.copy(contrast = it))
+        }
+        LabeledSlider("Яркость", "%+.2f".format(s.brightness), s.brightness, -0.5f..0.5f) {
+            vm.updateStyle(s.copy(brightness = it))
+        }
+        LabeledSlider("Свечение", "%.2f".format(s.glow), s.glow, 0f..1f) {
+            vm.updateStyle(s.copy(glow = it))
+        }
+        SwitchRow("Инверсия", s.invert) { vm.updateStyle(s.copy(invert = it)) }
+    }
+}
+
+@Composable
+private fun VideoTab(vm: MainViewModel) {
+    val p = vm.params
+    Group("Сетка") {
+        LabeledSlider("Детализация", "${p.cols} столбцов", p.cols.toFloat(), 40f..140f, steps = 9) {
+            vm.updateParams(p.copy(cols = ((it / 10f).roundToInt() * 10)))
+        }
+        LabeledSlider("Частота кадров", "${p.fps} fps", p.fps.toFloat(), 8f..30f, steps = 21) {
+            vm.updateParams(p.copy(fps = it.roundToInt()))
+        }
+        LabeledSlider("Длительность", "${p.seconds} с", p.seconds.toFloat(), 3f..30f, steps = 26) {
+            vm.updateParams(p.copy(seconds = it.roundToInt()))
+        }
+    }
+    Group("Формат кадра") {
+        ChipRow(AspectMode.values().map { it.label }, p.aspect.ordinal) {
+            vm.updateParams(p.copy(aspect = AspectMode.values()[it]))
+        }
+    }
+    Text(
+        "Видео пересканируется само, когда вы отпускаете ползунок.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun ExportTab(
+    clip: AsciiClip,
+    res: Int,
+    onRes: (Int) -> Unit,
+    audio: Boolean,
+    onAudio: (Boolean) -> Unit,
+) {
+    val (w, h) = Mp4Exporter.outputSize(clip.aspect, if (res == 0) 720 else 1080)
+    Group("Разрешение") {
+        ChipRow(listOf("720p", "1080p"), res, onRes)
+        Text(
+            "$w×$h · ${clip.fps.roundToInt()} fps · H.264",
+            fontFamily = Mono,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    Group("Звук") {
+        SwitchRow("Взять звук из оригинала", audio, onAudio)
+        Text(
+            "Копируется без перекодирования, если дорожка AAC.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    Text(
+        "Файл появится в галерее, папка ASCII Wall.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+// ------------------------------------------------------------------ нижняя панель
+
+@Composable
+private fun ActionBar(vm: MainViewModel, onWallpaper: () -> Unit, onExport: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.navigationBarsPadding().padding(16.dp)) {
+            val ep = vm.exportProgress
+            if (ep != null) {
+                Row(
+                    Modifier.fillMaxWidth().height(52.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "кодирую MP4  ${(ep * 100).roundToInt()}%",
+                            fontFamily = Mono,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                        LinearProgressIndicator(progress = { ep }, modifier = Modifier.fillMaxWidth())
+                    }
+                    TextButton(onClick = { vm.cancelExport() }) { Text("Отмена") }
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Button(
+                        onClick = onWallpaper,
+                        enabled = !vm.busy,
+                        modifier = Modifier.weight(1f).height(52.dp),
+                    ) { Text("На обои") }
+                    FilledTonalButton(
+                        onClick = onExport,
+                        enabled = !vm.busy,
+                        modifier = Modifier.weight(1f).height(52.dp),
+                    ) { Text("В MP4") }
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ мелкие блоки
+
+@Composable
+private fun Group(title: String, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            title,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        content()
     }
 }
 
@@ -242,27 +484,37 @@ private fun LabeledSlider(
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     steps: Int = 0,
-    enabled: Boolean = true,
     onChange: (Float) -> Unit,
 ) {
     Column {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, style = MaterialTheme.typography.labelLarge)
+            Text(label, style = MaterialTheme.typography.bodyLarge)
             Text(
                 valueText,
-                style = MaterialTheme.typography.labelLarge,
-                fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontFamily = Mono,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary,
             )
         }
-        Slider(value = value, onValueChange = onChange, valueRange = range, steps = steps, enabled = enabled)
+        Slider(value = value, onValueChange = onChange, valueRange = range, steps = steps)
+    }
+}
+
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Switch(checked = checked, onCheckedChange = onChange)
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChipRow(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         options.forEachIndexed { i, o ->
             FilterChip(selected = i == selected, onClick = { onSelect(i) }, label = { Text(o) })
         }
@@ -270,84 +522,25 @@ private fun ChipRow(options: List<String>, selected: Int, onSelect: (Int) -> Uni
 }
 
 @Composable
-private fun StyleCard(vm: MainViewModel) {
-    val s = vm.style
-    SectionCard("Стиль") {
-        Text("Символы", style = MaterialTheme.typography.labelLarge)
-        ChipRow(Looks.charsetNames, s.charset) { vm.updateStyle(s.copy(charset = it)) }
-        Text("Цвет", style = MaterialTheme.typography.labelLarge)
-        ChipRow(Looks.paletteNames, s.palette) { vm.updateStyle(s.copy(palette = it)) }
-        LabeledSlider("Контраст", "%.2f".format(s.contrast), s.contrast, 0.5f..2.5f) {
-            vm.updateStyle(s.copy(contrast = it))
-        }
-        LabeledSlider("Яркость", "%+.2f".format(s.brightness), s.brightness, -0.5f..0.5f) {
-            vm.updateStyle(s.copy(brightness = it))
-        }
-        LabeledSlider("Свечение", "%.2f".format(s.glow), s.glow, 0f..1f) {
-            vm.updateStyle(s.copy(glow = it))
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Инверсия", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-            Switch(checked = s.invert, onCheckedChange = { vm.updateStyle(s.copy(invert = it)) })
-        }
-    }
-}
-
-@Composable
-private fun ScanCard(vm: MainViewModel) {
-    val p = vm.params
-    SectionCard("Сканирование") {
-        LabeledSlider("Детализация (столбцов)", "${p.cols}", p.cols.toFloat(), 40f..140f, steps = 9, enabled = !vm.busy) {
-            vm.params = p.copy(cols = ((it / 10f).roundToInt() * 10))
-        }
-        LabeledSlider("Кадров в секунду", "${p.fps}", p.fps.toFloat(), 8f..30f, steps = 21, enabled = !vm.busy) {
-            vm.params = p.copy(fps = it.roundToInt())
-        }
-        LabeledSlider("Длительность, с", "${p.seconds}", p.seconds.toFloat(), 3f..30f, steps = 26, enabled = !vm.busy) {
-            vm.params = p.copy(seconds = it.roundToInt())
-        }
-        Text("Формат кадра", style = MaterialTheme.typography.labelLarge)
-        ChipRow(AspectMode.values().map { it.label }, p.aspect.ordinal) {
-            vm.params = p.copy(aspect = AspectMode.values()[it])
-        }
-        if (vm.dirty) {
-            FilledTonalButton(onClick = { vm.scan() }, enabled = !vm.busy, modifier = Modifier.fillMaxWidth()) {
-                Text("Пересканировать с новыми параметрами")
+private fun PaletteRow(selected: Int, onSelect: (Int) -> Unit) {
+    val rainbow = Brush.sweepGradient(
+        listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red),
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Looks.paletteColors.forEachIndexed { i, c ->
+            val fill: Brush = if (i == Looks.PALETTE_ORIGINAL) rainbow else SolidColor(Color(c))
+            val ring = if (i == selected) MaterialTheme.colorScheme.primary else Color.Transparent
+            Box(
+                Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .border(2.dp, ring, CircleShape)
+                    .clickable { onSelect(i) }
+                    .semantics { contentDescription = Looks.paletteNames[i] },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(34.dp).clip(CircleShape).background(fill))
             }
-        }
-    }
-}
-
-@Composable
-private fun OutputCard(vm: MainViewModel, onWallpaper: () -> Unit) {
-    var audio by remember { mutableStateOf(true) }
-    var res by remember { mutableIntStateOf(0) }
-    val exporting = vm.exportProgress
-
-    SectionCard("Результат") {
-        Button(
-            onClick = onWallpaper,
-            enabled = !vm.busy,
-            modifier = Modifier.fillMaxWidth().height(52.dp),
-        ) { Text("Поставить на обои") }
-
-        Text("Экспорт в MP4", style = MaterialTheme.typography.labelLarge)
-        ChipRow(listOf("720p", "1080p"), res) { res = it }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Звук из оригинала", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            Switch(checked = audio, onCheckedChange = { audio = it })
-        }
-        if (exporting != null) {
-            LinearProgressIndicator(progress = { exporting }, modifier = Modifier.fillMaxWidth())
-            OutlinedButton(onClick = { vm.cancel() }, modifier = Modifier.fillMaxWidth()) {
-                Text("Отменить экспорт  ${(exporting * 100).roundToInt()}%")
-            }
-        } else {
-            OutlinedButton(
-                onClick = { vm.exportMp4(audio, if (res == 0) 720 else 1080) },
-                enabled = !vm.busy,
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-            ) { Text("Сохранить MP4") }
         }
     }
 }

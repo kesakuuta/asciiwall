@@ -18,6 +18,22 @@ import kotlin.math.roundToInt
 
 object Mp4Exporter {
 
+    /** Размер выходного видео: кратен 16, короткая сторона ≈ shortSide. */
+    fun outputSize(aspect: Float, shortSide: Int): Pair<Int, Int> {
+        var w: Int
+        var h: Int
+        if (aspect <= 1f) {
+            w = shortSide
+            h = (shortSide / aspect).roundToInt()
+        } else {
+            h = shortSide
+            w = (shortSide * aspect).roundToInt()
+        }
+        w = (w / 16 * 16).coerceAtLeast(16)
+        h = (h / 16 * 16).coerceAtLeast(16)
+        return w to h
+    }
+
     /**
      * Кодирует клип в H.264 MP4 и кладёт в Movies/ASCII Wall.
      * Если передан audioSrc — копирует AAC-дорожку из исходного видео (без перекодирования).
@@ -30,17 +46,7 @@ object Mp4Exporter {
         shortSide: Int,
         onProgress: (Float) -> Unit,
     ): Uri = withContext(Dispatchers.Default) {
-        var w: Int
-        var h: Int
-        if (clip.aspect <= 1f) {
-            w = shortSide
-            h = (shortSide / clip.aspect).roundToInt()
-        } else {
-            h = shortSide
-            w = (shortSide * clip.aspect).roundToInt()
-        }
-        w = (w / 16 * 16).coerceAtLeast(16)
-        h = (h / 16 * 16).coerceAtLeast(16)
+        val (w, h) = outputSize(clip.aspect, shortSide)
         val fps = clip.fps.roundToInt().coerceAtLeast(1)
 
         val resolver = ctx.contentResolver
@@ -101,11 +107,40 @@ object Mp4Exporter {
                 setInteger(MediaFormat.KEY_FRAME_RATE, fps)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
             }
-            val enc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            // Офлайн-кодирование: просим кодер работать на максимальной скорости, а не «в реальном времени».
+            // Не все устройства принимают эти ключи, поэтому при отказе настраиваем без них.
+            fun makeEncoder(fast: Boolean): MediaCodec {
+                val f = MediaFormat(format)
+                if (fast) {
+                    f.setInteger(MediaFormat.KEY_PRIORITY, 1)
+                    f.setInteger(MediaFormat.KEY_OPERATING_RATE, 240)
+                }
+                val e = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                try {
+                    e.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                } catch (t: Throwable) {
+                    e.release()
+                    throw t
+                }
+                return e
+            }
+            val enc = try { makeEncoder(true) } catch (t: Throwable) { makeEncoder(false) }
             encoder = enc
-            enc.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             val surface = enc.createInputSurface()
             enc.start()
+
+            // Аппаратный Canvas рисует текст на GPU и в разы быстрее программного.
+            var hw = true
+            fun lock(): android.graphics.Canvas {
+                if (hw) {
+                    try {
+                        return surface.lockHardwareCanvas()
+                    } catch (t: Throwable) {
+                        hw = false
+                    }
+                }
+                return surface.lockCanvas(null)
+            }
 
             val renderer = AsciiRenderer(clip, style, w, h)
             val info = MediaCodec.BufferInfo()
@@ -148,7 +183,7 @@ object Mp4Exporter {
 
             for (i in 0 until clip.frameCount) {
                 ensureActive()
-                val canvas = surface.lockCanvas(null)
+                val canvas = lock()
                 try {
                     renderer.draw(canvas, i)
                 } finally {

@@ -5,7 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
-import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Typeface
 import kotlin.math.max
 import kotlin.math.min
@@ -13,6 +13,10 @@ import kotlin.math.min
 /**
  * Рисует кадр AsciiClip на любом Canvas (превью, обои, MP4-кодер).
  * Сетка масштабируется «cover»: если соотношение сторон холста другое, края обрезаются.
+ *
+ * Свечение считается прямо по сетке ячеек (два маленьких bitmap'а, которые растягиваются
+ * с билинейной фильтрацией и складываются режимом ADD), поэтому не нужен ни полноразмерный
+ * буфер, ни каскад уменьшений. На аппаратном Canvas кадр рисуется на GPU.
  */
 class AsciiRenderer(
     private val clip: AsciiClip,
@@ -26,6 +30,7 @@ class AsciiRenderer(
         typeface = Typeface.MONOSPACE
         textAlign = Paint.Align.CENTER
     }
+    private val rectPaint = Paint()
 
     private val cellH: Float
     private val cellW: Float
@@ -34,23 +39,56 @@ class AsciiRenderer(
     private val baseline: Float
 
     private var ramp: CharArray = charArrayOf(' ')
+    private var blocks = false
     private val lut = IntArray(256)
 
     var settings: RenderSettings = settings
         set(value) {
+            if (value == field) return
             field = value
             applySettings()
         }
 
-    // --- свечение (bloom) ---
-    private var layer: Bitmap? = null
-    private var layerCanvas: Canvas? = null
-    private val levels = ArrayList<Pair<Bitmap, Canvas>>()
-    private val filterPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val glowPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
         xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
     }
-    private val full = Rect(0, 0, outW, outH)
+
+    private inner class Glow(private val div: Int, private val gain: Float) {
+        val gw = max(2, (clip.cols + div - 1) / div)
+        val gh = max(2, (clip.rows + div - 1) / div)
+        private val acc = FloatArray(gw * gh * 3)
+        private val px = IntArray(gw * gh)
+        private val bmp: Bitmap = Bitmap.createBitmap(gw, gh, Bitmap.Config.ARGB_8888)
+        private val dst = RectF(
+            offX, offY,
+            offX + gw * div * cellW, offY + gh * div * cellH,
+        )
+
+        fun clear() = acc.fill(0f)
+
+        fun add(x: Int, y: Int, color: Int, w: Float) {
+            val i = ((y / div) * gw + x / div) * 3
+            acc[i] += ((color shr 16) and 255) * w
+            acc[i + 1] += ((color shr 8) and 255) * w
+            acc[i + 2] += (color and 255) * w
+        }
+
+        fun flush(canvas: Canvas, alpha: Float) {
+            val norm = gain / (div * div)
+            for (i in 0 until gw * gh) {
+                val r = min(255, (acc[i * 3] * norm).toInt())
+                val g = min(255, (acc[i * 3 + 1] * norm).toInt())
+                val b = min(255, (acc[i * 3 + 2] * norm).toInt())
+                px[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            }
+            bmp.setPixels(px, 0, gw, 0, 0, gw, gh)
+            glowPaint.alpha = (alpha.coerceIn(0f, 1f) * 255).toInt()
+            canvas.drawBitmap(bmp, null, dst, glowPaint)
+        }
+    }
+
+    private var tight: Glow? = null
+    private var wide: Glow? = null
 
     init {
         val gridW = clip.cols * CELL_ASPECT
@@ -67,7 +105,9 @@ class AsciiRenderer(
 
     private fun applySettings() {
         val s = settings
-        ramp = Looks.ramps[s.charset.coerceIn(0, Looks.ramps.lastIndex)].toCharArray()
+        val idx = s.charset.coerceIn(0, Looks.ramps.lastIndex)
+        ramp = Looks.ramps[idx].toCharArray()
+        blocks = idx == Looks.BLOCKS_INDEX
         val base = Looks.paletteColors[s.palette.coerceIn(0, Looks.paletteColors.lastIndex)]
         val br = (base shr 16) and 255
         val bgc = (base shr 8) and 255
@@ -81,47 +121,28 @@ class AsciiRenderer(
         }
     }
 
-    private fun ensureGlowBuffers() {
-        if (layer != null) return
-        val l = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
-        layer = l
-        layerCanvas = Canvas(l)
-        var w = outW
-        var h = outH
-        repeat(4) {
-            w = max(8, w / 2)
-            h = max(8, h / 2)
-            val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            levels.add(b to Canvas(b))
-        }
-    }
-
     fun draw(canvas: Canvas, frameIndex: Int) {
-        val frame = clip.frames[((frameIndex % clip.frameCount) + clip.frameCount) % clip.frameCount]
+        val n = clip.frameCount
+        val frame = clip.frames[((frameIndex % n) + n) % n]
         val glow = settings.glow
-        if (glow > 0.01f) {
-            ensureGlowBuffers()
-            val lc = layerCanvas!!
-            lc.drawColor(bg)
-            drawGlyphs(lc, frame)
-            canvas.drawBitmap(layer!!, 0f, 0f, null)
-
-            var src: Bitmap = layer!!
-            for ((bmp, c) in levels) {
-                c.drawBitmap(src, null, Rect(0, 0, bmp.width, bmp.height), filterPaint)
-                src = bmp
-            }
-            glowPaint.alpha = (min(1f, glow) * 140).toInt()
-            canvas.drawBitmap(levels[1].first, null, full, glowPaint)
-            glowPaint.alpha = (min(1f, glow) * 255).toInt()
-            canvas.drawBitmap(levels[3].first, null, full, glowPaint)
-        } else {
-            canvas.drawColor(bg)
-            drawGlyphs(canvas, frame)
+        val useGlow = glow > 0.01f
+        if (useGlow && tight == null) {
+            tight = Glow(2, 1.0f)
+            wide = Glow(6, 1.8f)
+        }
+        canvas.drawColor(bg)
+        if (useGlow) {
+            tight!!.clear()
+            wide!!.clear()
+        }
+        drawGlyphs(canvas, frame, useGlow)
+        if (useGlow) {
+            wide!!.flush(canvas, glow * 0.85f)
+            tight!!.flush(canvas, glow * 0.35f)
         }
     }
 
-    private fun drawGlyphs(c: Canvas, f: ByteArray) {
+    private fun drawGlyphs(c: Canvas, f: ByteArray, useGlow: Boolean) {
         val s = settings
         val cols = clip.cols
         val rows = clip.rows
@@ -129,6 +150,8 @@ class AsciiRenderer(
         val n = ramp.size
         val original = s.palette == Looks.PALETTE_ORIGINAL
         val spaceFirst = ramp[0] == ' '
+        val tg = tight
+        val wg = wide
 
         for (y in 0 until rows) {
             val cy = offY + y * cellH + cellH / 2f
@@ -144,20 +167,36 @@ class AsciiRenderer(
                 val k = (l * (n - 1) + 0.5f).toInt()
                 if (k == 0 && spaceFirst) continue
 
+                val color: Int
                 if (original) {
                     val r = f[cells + 3 * i].toInt() and 255
                     val g = f[cells + 3 * i + 1].toInt() and 255
                     val b = f[cells + 3 * i + 2].toInt() and 255
                     val m = max(max(r, g), max(b, 48))
                     val kk = (0.4f + 0.6f * l) * 255f / m
-                    paint.color = (0xFF shl 24) or
+                    color = (0xFF shl 24) or
                         (min(255f, r * kk).toInt() shl 16) or
                         (min(255f, g * kk).toInt() shl 8) or
                         min(255f, b * kk).toInt()
                 } else {
-                    paint.color = lut[(l * 255f).toInt()]
+                    color = lut[(l * 255f).toInt()]
                 }
-                c.drawText(ramp, k, 1, cx, by, paint)
+
+                if (blocks) {
+                    // Блочные символы рисуем прямоугольниками: шрифт их не всегда содержит.
+                    val a = (k * 255 / (n - 1))
+                    rectPaint.color = (color and 0x00FFFFFF) or (a shl 24)
+                    c.drawRect(cx - cellW / 2f, cy - cellH / 2f, cx + cellW / 2f, cy + cellH / 2f, rectPaint)
+                } else {
+                    paint.color = color
+                    c.drawText(ramp, k, 1, cx, by, paint)
+                }
+
+                if (useGlow) {
+                    val w = l * l
+                    tg!!.add(x, y, color, w)
+                    wg!!.add(x, y, color, w)
+                }
             }
         }
     }

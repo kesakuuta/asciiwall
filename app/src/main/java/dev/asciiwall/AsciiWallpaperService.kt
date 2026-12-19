@@ -24,6 +24,7 @@ class AsciiWallpaperService : WallpaperService() {
         private var frame = 0
         private var visible = false
         private var scaled = false
+        private var hw = true
 
         private val tick = object : Runnable {
             override fun run() {
@@ -120,11 +121,16 @@ class AsciiWallpaperService : WallpaperService() {
             val r = renderer ?: return
             val c = clip ?: return
             val holder = surfaceHolder
-            val canvas = try { holder.lockCanvas() } catch (e: Exception) { null } ?: return
+            val canvas = try {
+                if (hw) holder.surface.lockHardwareCanvas() else holder.lockCanvas()
+            } catch (e: Exception) {
+                hw = false
+                try { holder.lockCanvas() } catch (e2: Exception) { null }
+            } ?: return
             try {
                 r.draw(canvas, frame)
             } finally {
-                holder.unlockCanvasAndPost(canvas)
+                if (hw) holder.surface.unlockCanvasAndPost(canvas) else holder.unlockCanvasAndPost(canvas)
             }
             frame = (frame + 1) % c.frameCount
         }
