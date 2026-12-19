@@ -91,7 +91,7 @@ class AsciiWallpaperService : WallpaperService() {
             renderWidth = max(1, (width * scale).toInt())
             renderHeight = max(1, (height * scale).toInt())
             val currentStyle = style()
-            val glyphPack = GlyphPacks.get(currentStyle.glyphPackId)
+            val glyphPack = GlyphPacks.get(GlyphPacks.primaryId(currentStyle))
             renderer = AsciiRenderer(c, currentStyle, renderWidth, renderHeight, glyphPack, GlyphPacks.typeface(this@AsciiWallpaperService, glyphPack.id))
             frame = 0
         }
