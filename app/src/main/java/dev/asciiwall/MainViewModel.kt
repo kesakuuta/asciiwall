@@ -88,7 +88,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 GlyphPacks.download(ctx, id) { progress ->
-                    glyphPackProgress = glyphPackProgress + (id to progress)
+                    viewModelScope.launch(Dispatchers.Main.immediate) {
+                        glyphPackProgress = glyphPackProgress + (id to progress)
+                    }
                 }
                 installedGlyphPacks = installedGlyphPacks + id
                 message = "${GlyphPacks.get(id).name}: набор загружен"
