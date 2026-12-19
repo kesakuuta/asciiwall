@@ -50,7 +50,7 @@ class AsciiWallpaperService : WallpaperService() {
                 drawFrame()
 
                 val current = clip
-                if (visible && surfaceReady && current != null && current.frameCount > 0) {
+                if (visible && surfaceReady && current != null && current.frameCount > 1) {
                     val fps = current.fps.coerceIn(1f, MAX_WALLPAPER_FPS.toFloat())
                     val intervalNs = (1_000_000_000.0 / fps).toLong().coerceAtLeast(1L)
                     val nowNs = SystemClock.elapsedRealtimeNanos()
