@@ -615,7 +615,9 @@ private fun PhotoTab(vm: MainViewModel) {
         }
     }
     Group("Формат кадра") {
-        ChipRow(AspectMode.values().map { it.label }, p.aspect.ordinal) {
+        ChipRow(AspectMode.values().map {
+            if (it == AspectMode.SOURCE) "Как в исходнике" else it.label
+        }, p.aspect.ordinal) {
             vm.updateParams(p.copy(aspect = AspectMode.values()[it]))
         }
     }
