@@ -364,6 +364,19 @@ private fun Empty(onPickVideo: () -> Unit, onPickPhoto: () -> Unit) {
 @Composable
 private fun StyleTab(vm: MainViewModel) {
     val s = vm.style
+    Group("Пресеты") {
+        ChipRow(Looks.presetNames, vm.selectedPreset) { vm.applyPreset(it) }
+        OutlinedButton(onClick = { vm.randomizeStyle() }, modifier = Modifier.fillMaxWidth()) {
+            Text("Случайный стиль")
+        }
+        OutlinedButton(onClick = { vm.saveCurrentPreset() }, modifier = Modifier.fillMaxWidth()) {
+            Text("Сохранить текущий стиль")
+        }
+        if (vm.savedPresets.isNotEmpty()) {
+            Text("Мои пресеты", style = MaterialTheme.typography.labelLarge)
+            ChipRow(vm.savedPresets.map { it.first }, -1) { vm.applySavedPreset(it) }
+        }
+    }
     Group("Символы") {
         ChipRow(Looks.charsetNames, s.charset) { vm.updateStyle(s.copy(charset = it)) }
     }
@@ -387,11 +400,37 @@ private fun StyleTab(vm: MainViewModel) {
 @Composable
 private fun VideoTab(vm: MainViewModel) {
     val p = vm.params
+    var experimental120 by rememberSaveable { mutableStateOf(p.fps > 60) }
+    val maxFps = if (experimental120) 120 else 60
     Group("Сетка") {
         LabeledSlider("Детализация", "${p.cols} столбцов", p.cols.toFloat(), 40f..140f, steps = 9) {
             vm.updateParams(p.copy(cols = ((it / 10f).roundToInt() * 10)))
         }
-        LabeledSlider("Частота кадров", "${p.fps} fps", p.fps.toFloat(), 8f..30f, steps = 21) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("120 FPS (экспериментально)", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    "может греть телефон и пропускать кадры",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = experimental120,
+                enabled = !vm.busy,
+                onCheckedChange = {
+                    experimental120 = it
+                    if (!it && vm.params.fps > 60) vm.updateParams(vm.params.copy(fps = 60))
+                },
+            )
+        }
+        LabeledSlider(
+            "Частота кадров",
+            "${p.fps.coerceAtMost(maxFps)} fps",
+            p.fps.coerceAtMost(maxFps).toFloat(),
+            8f..maxFps.toFloat(),
+            steps = maxFps - 9,
+        ) {
             vm.updateParams(p.copy(fps = it.roundToInt()))
         }
         LabeledSlider("Длительность", "${p.seconds} с", p.seconds.toFloat(), 3f..30f, steps = 26) {
