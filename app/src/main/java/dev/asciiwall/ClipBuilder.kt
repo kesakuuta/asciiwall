@@ -58,10 +58,10 @@ object ClipBuilder {
             val reqW: Int
             val reqH: Int
             if (srcAspect > target) {
-                reqH = (cols * 2 / target).roundToInt()
+                reqH = (cols / target).roundToInt()
                 reqW = (reqH * srcAspect).roundToInt()
             } else {
-                reqW = cols * 2
+                reqW = cols
                 reqH = (reqW / srcAspect).roundToInt()
             }
 
