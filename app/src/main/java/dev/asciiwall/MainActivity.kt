@@ -271,7 +271,7 @@ private fun Header(
 private fun Preview(vm: MainViewModel, height: androidx.compose.ui.unit.Dp, previewFps: Int, onEmptyClick: () -> Unit) {
     val clip = vm.clip
     val shown = remember(clip, vm.params.cols) {
-        clip?.preview(vm.params.cols.coerceAtMost(96)) ?: vm.demo
+        clip?.preview((32 + ((vm.params.cols - 40) * 64 / 100)).coerceIn(32, 96)) ?: vm.demo
     }
     val ratio = shown.aspect
     BoxWithConstraints(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
@@ -445,7 +445,7 @@ private fun StyleTab(vm: MainViewModel, isPhoto: Boolean) {
                         Text(if (downloading) "загрузка" else "загрузить")
                     }
                 }
-                if (installed && pack.id != "english" && pack.id in selected) {
+                if (installed && pack.id != "english" && pack.id != "symbols" && pack.id in selected) {
                     TextButton(onClick = { vm.removeGlyphPack(pack.id) }) { Text("удалить") }
                 }
             }
