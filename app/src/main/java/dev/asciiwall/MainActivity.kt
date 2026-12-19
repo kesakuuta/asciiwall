@@ -262,7 +262,7 @@ private fun Header(hasVideo: Boolean, isPhoto: Boolean, busy: Boolean, onPick: (
 @Composable
 private fun Preview(vm: MainViewModel, height: androidx.compose.ui.unit.Dp, previewFps: Int, onEmptyClick: () -> Unit) {
     val clip = vm.clip
-    val shown = clip ?: vm.demo
+    val shown = remember(clip) { clip?.preview(64) ?: vm.demo }
     val ratio = shown.aspect
     BoxWithConstraints(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
         val availW = maxWidth - 32.dp
