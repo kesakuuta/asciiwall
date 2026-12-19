@@ -279,6 +279,14 @@ private fun StyleCard(vm: MainViewModel) {
             onClick = { vm.randomizeStyle() },
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Случайный стиль") }
+        OutlinedButton(
+            onClick = { vm.saveCurrentPreset() },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Сохранить текущий стиль") }
+        if (vm.savedPresets.isNotEmpty()) {
+            Text("Мои пресеты", style = MaterialTheme.typography.labelLarge)
+            ChipRow(vm.savedPresets.map { it.first }, -1) { vm.applySavedPreset(it) }
+        }
 
         Text("Символы", style = MaterialTheme.typography.labelLarge)
         ChipRow(Looks.charsetNames, s.charset) { vm.updateStyle(s.copy(charset = it)) }
