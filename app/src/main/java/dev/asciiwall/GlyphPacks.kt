@@ -6,7 +6,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
-import java.net.URL\nimport java.nio.file.Files\nimport java.nio.file.StandardCopyOption
+import java.net.URL
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 data class GlyphPack(
     val id: String,
