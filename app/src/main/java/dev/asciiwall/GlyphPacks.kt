@@ -35,7 +35,7 @@ object GlyphPacks {
             name = "日本語 · Japanese",
             detail = "Kana + common kanji · Noto Sans JP · SIL OFL 1.1",
             cellAspect = 1f,
-            glyphs = "　・、。ー丨丶乙くしついのへとりるんかきさちにみこたてはまやあおわめぬねれ".map { it.toString() },
+            glyphs = "　・、。ー丨丶乙くしついのへとりるんかきさちにみこたてはまやあおわめぬねれ日月木本田由申目白中東京漢字愛夢龍鬱鑑議".map { it.toString() },
             fontUrl = "https://raw.githubusercontent.com/google/fonts/main/ofl/notosansjp/NotoSansJP%5Bwght%5D.ttf",
         ),
         GlyphPack(
@@ -43,7 +43,7 @@ object GlyphPacks {
             name = "简体中文 · Chinese",
             detail = "Common simplified Han · Noto Sans SC · SIL OFL 1.1",
             cellAspect = 1f,
-            glyphs = "　丶一乙二十丁厂七卜人入八九几儿了力乃又三干于亏士工土才大丈与万上小口山巾千乞川亿个夕久么勺凡丸及".map { it.toString() },
+            glyphs = "　丶一乙二十丁厂七卜人入八九几儿了力乃又三干于亏士工土才大丈与万上小口山巾千乞川亿个夕久么勺凡丸及中文天地日月水火木林森国学密繁體藝觀鬱鑑".map { it.toString() },
             fontUrl = "https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf",
         ),
     )
