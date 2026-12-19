@@ -40,6 +40,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -93,6 +94,7 @@ class MainActivity : ComponentActivity() {
 
 private val Mono = FontFamily.Monospace
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Root(vm: MainViewModel = viewModel()) {
     val ctx = LocalContext.current
