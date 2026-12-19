@@ -2,6 +2,8 @@ package dev.asciiwall
 
 import android.content.Context
 import android.graphics.Typeface
+import android.icu.text.BreakIterator
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -22,6 +24,55 @@ data class GlyphPack(
 }
 
 object GlyphPacks {
+    const val EMOJI_GLYPHS = "😀😃😄😁😆😎🤖👾🔥✨🌙⭐💀❤️💜💚💙🌸🍀⚡🎵🎮"
+    const val SYMBOL_GLYPHS = "░▒▓█◆◇○●△▲※〒⌘⌥⌖✦✧✶✳︎∞≋≠≈∑∆"
+    const val CYRILLIC_GLYPHS = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя"
+    const val GREEK_GLYPHS = "αβγδεζηθικλμνξοπρστυφχψω"
+    const val ARABIC_GLYPHS = "ابتثجحخدذرزسشصضطظعغفقكلمنهوي"
+
+    fun splitGraphemes(value: String): List<String> {
+        val iterator = BreakIterator.getCharacterInstance(Locale.ROOT)
+        iterator.setText(value)
+        val result = ArrayList<String>()
+        var start = iterator.first()
+        var end = iterator.next()
+        while (end != BreakIterator.DONE) {
+            val glyph = value.substring(start, end)
+            if (glyph != "\\n" && glyph != "\\r" && glyph != "\\t") result.add(glyph)
+            start = end
+            end = iterator.next()
+        }
+        return result
+    }
+
+    fun mergeGlyphs(current: String, additions: String): String {
+        val merged = (splitGraphemes(current) + splitGraphemes(additions)).distinct()
+        return merged.joinToString("").take(2000)
+    }
+
+    fun glyphsFor(settings: RenderSettings): List<String> {
+        val custom = splitGraphemes(settings.customGlyphs)
+            .filter { it.isNotEmpty() }
+            .distinct()
+        if (custom.isNotEmpty()) return custom
+        val pack = get(settings.glyphPackId)
+        return if (pack.id == "english") {
+            splitGraphemes(Looks.ramps[settings.charset.coerceIn(0, Looks.ramps.lastIndex)])
+        } else {
+            pack.glyphs
+        }
+    }
+
+    fun cellAspect(settings: RenderSettings): Float {
+        if (settings.customGlyphs.isNotEmpty()) {
+            val hasWideGlyph = splitGraphemes(settings.customGlyphs).any { glyph ->
+                glyph.codePoints().anyMatch { it > 0x2FFF }
+            }
+            if (hasWideGlyph) return 1f
+        }
+        return get(settings.glyphPackId).cellAspect
+    }
+
     val all = listOf(
         GlyphPack(
             id = "english",
