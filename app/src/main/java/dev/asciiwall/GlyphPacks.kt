@@ -1,0 +1,125 @@
+package dev.asciiwall
+
+import android.content.Context
+import android.graphics.Typeface
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+
+data class GlyphPack(
+    val id: String,
+    val name: String,
+    val detail: String,
+    val cellAspect: Float,
+    val glyphs: List<String>,
+    val fontUrl: String? = null,
+) {
+    val isDownloadable: Boolean get() = fontUrl != null
+}
+
+object GlyphPacks {
+    val all = listOf(
+        GlyphPack(
+            id = "english",
+            name = "English",
+            detail = "ASCII · встроенный набор",
+            cellAspect = CELL_ASPECT,
+            glyphs = emptyList(),
+        ),
+        GlyphPack(
+            id = "japanese",
+            name = "日本語 · Japanese",
+            detail = "Kana + common kanji · Noto Sans JP",
+            cellAspect = 1f,
+            glyphs = "　・、。ー丨丶乙くしついのへとりるんかきさちにみこたてはまやあおわめぬねれ".map { it.toString() },
+            fontUrl = "https://raw.githubusercontent.com/google/fonts/main/ofl/notosansjp/NotoSansJP%5Bwght%5D.ttf",
+        ),
+        GlyphPack(
+            id = "chinese-simplified",
+            name = "简体中文 · Chinese",
+            detail = "Common simplified Han · Noto Sans SC",
+            cellAspect = 1f,
+            glyphs = "　丶一乙二十丁厂七卜人入八九几儿了力乃又三干于亏士工土才大丈与万上小口山巾千乞川亿个夕久么勺凡丸及".map { it.toString() },
+            fontUrl = "https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf",
+        ),
+    )
+
+    fun get(id: String): GlyphPack = all.firstOrNull { it.id == id } ?: all.first()
+
+    fun fontFile(context: Context, id: String): File =
+        File(File(context.filesDir, "glyph-packs/$id"), "font.ttf")
+
+    fun isInstalled(context: Context, id: String): Boolean =
+        id == "english" || fontFile(context, id).let { it.isFile && it.length() > 1024L }
+
+    fun typeface(context: Context, id: String): Typeface {
+        if (id == "english") return Typeface.MONOSPACE
+        val file = fontFile(context, id)
+        return if (file.isFile && file.length() > 1024L) {
+            try { Typeface.createFromFile(file) } catch (_: Throwable) { Typeface.DEFAULT }
+        } else {
+            Typeface.DEFAULT
+        }
+    }
+
+    suspend fun download(
+        context: Context,
+        id: String,
+        onProgress: (Float?) -> Unit,
+    ) = withContext(Dispatchers.IO) {
+        val pack = get(id)
+        val url = pack.fontUrl ?: error("этот набор уже встроен")
+        val target = fontFile(context, id)
+        target.parentFile?.mkdirs()
+        val temp = File(target.parentFile, "font.ttf.part")
+        var connection: HttpURLConnection? = null
+        try {
+            connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 20_000
+                readTimeout = 30_000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "ASCII-Wall/1.0")
+            }
+            connection.connect()
+            check(connection.responseCode in 200..299) {
+                "сервер вернул HTTP ${connection.responseCode}"
+            }
+            val total = connection.contentLengthLong
+            connection.inputStream.use { input ->
+                temp.outputStream().buffered().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var copied = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                        copied += count
+                        onProgress(if (total > 0) (copied.toFloat() / total).coerceIn(0f, 0.99f) else null)
+                    }
+                }
+            }
+            // Reject HTML/error pages and truncated responses before replacing a working font.
+            val header = ByteArray(4)
+            temp.inputStream().use { check(it.read(header) == 4) { "файл шрифта пустой" } }
+            val valid = (header[0] == 0.toByte() && header[1] == 1.toByte() &&
+                header[2] == 0.toByte() && header[3] == 0.toByte()) ||
+                String(header, Charsets.US_ASCII) == "OTTO"
+            check(valid && temp.length() > 100_000L) { "загруженный файл не похож на TTF/OTF" }
+            if (target.exists()) target.delete()
+            check(temp.renameTo(target)) { "не удалось установить шрифт" }
+            onProgress(1f)
+        } catch (t: Throwable) {
+            temp.delete()
+            throw t
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    fun delete(context: Context, id: String) {
+        if (id == "english") return
+        File(context.filesDir, "glyph-packs/$id").deleteRecursively()
+    }
+}
