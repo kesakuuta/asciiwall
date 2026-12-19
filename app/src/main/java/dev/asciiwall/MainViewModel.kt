@@ -22,6 +22,9 @@ import org.json.JSONObject
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx: Application get() = getApplication()
     private val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val initialStyle: RenderSettings = RenderSettings.fromJson(prefs.getString(PREF_STYLE, null)).let {
+        if (GlyphPacks.selectedIds(it).all { id -> GlyphPacks.isInstalled(ctx, id) }) it else it.copy(glyphPackId = "english")
+    }
 
     val demo: AsciiClip by lazy { Demo.clip() }
 
@@ -31,9 +34,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var clip by mutableStateOf<AsciiClip?>(null)
         private set
-    var params by mutableStateOf(BuildParams())
+    var renderedParams by mutableStateOf<BuildParams?>(null)
         private set
-    var style by mutableStateOf(RenderSettings.fromJson(prefs.getString(PREF_STYLE, null)))
+    var params by mutableStateOf(BuildParams(cellAspect = GlyphPacks.cellAspect(initialStyle)))
+        private set
+    var style by mutableStateOf(initialStyle)
+        private set
+    var installedGlyphPacks by mutableStateOf(GlyphPacks.all.filter { GlyphPacks.isInstalled(ctx, it.id) }.map { it.id }.toSet())
+        private set
+    var glyphPackProgress by mutableStateOf<Map<String, Float?>>(emptyMap())
         private set
     var selectedPreset by mutableIntStateOf(-1)
         private set
@@ -53,17 +62,54 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var debounceJob: Job? = null
 
     val busy: Boolean get() = scanProgress != null || exportProgress != null
+    val needsRender: Boolean get() = !isPhoto && uri != null && renderedParams != params
 
     fun updateStyle(s: RenderSettings) {
         style = s
         selectedPreset = -1
         prefs.edit().putString(PREF_STYLE, s.toJson()).apply()
+        val nextAspect = GlyphPacks.cellAspect(s)
+        if (nextAspect != params.cellAspect) {
+            updateParams(params.copy(cellAspect = nextAspect))
+        }
     }
 
     fun applyPreset(index: Int) {
         style = Looks.preset(index, style)
         selectedPreset = index
         prefs.edit().putString(PREF_STYLE, style.toJson()).apply()
+    }
+
+
+    fun downloadGlyphPack(id: String) {
+        if (id == "english" || glyphPackProgress.containsKey(id)) return
+        glyphPackProgress = glyphPackProgress + (id to 0f)
+        viewModelScope.launch {
+            try {
+                GlyphPacks.download(ctx, id) { progress ->
+                    viewModelScope.launch(Dispatchers.Main.immediate) {
+                        glyphPackProgress = glyphPackProgress + (id to progress)
+                    }
+                }
+                installedGlyphPacks = installedGlyphPacks + id
+                message = "${GlyphPacks.get(id).name}: набор загружен"
+            } catch (e: Throwable) {
+                message = "Не удалось загрузить набор: ${e.message}"
+            } finally {
+                glyphPackProgress = glyphPackProgress - id
+            }
+        }
+    }
+
+    fun removeGlyphPack(id: String) {
+        if (id == "english") return
+        if (id in GlyphPacks.selectedIds(style)) {
+            val remaining = GlyphPacks.selectedIds(style).filterNot { it == id }
+            updateStyle(style.copy(glyphPackId = remaining.joinToString(",").ifBlank { "english" }))
+        }
+        GlyphPacks.delete(ctx, id)
+        installedGlyphPacks = installedGlyphPacks - id
+        message = "Набор удалён"
     }
 
     fun randomizeStyle() {
@@ -86,6 +132,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun applySavedPreset(index: Int) {
         val preset = savedPresets.getOrNull(index) ?: return
+        if (GlyphPacks.selectedIds(preset.second).any { it !in installedGlyphPacks }) {
+            message = "Сначала загрузите набор «${GlyphPacks.get(preset.second.glyphPackId).name}»"
+            return
+        }
         updateStyle(preset.second)
     }
 
@@ -104,19 +154,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Параметры сканирования: после паузы 600 мс видео пересканируется само. */
+    /** Меняет параметры. Видео пересчитывается только по явному нажатию «Рендер заново». */
     fun updateParams(p: BuildParams) {
         params = p
-        if (uri == null) return
+        if (uri == null || !isPhoto) return
         debounceJob?.cancel()
         debounceJob = viewModelScope.launch {
-            delay(600)
-            if (isPhoto) scanPhoto() else scan()
+            delay(350)
+            scanPhoto()
         }
+    }
+
+    fun renderAgain() {
+        if (uri == null || isPhoto || busy) return
+        debounceJob?.cancel()
+        scan()
     }
 
     fun pick(u: Uri) {
         uri = u
+        renderedParams = null
         isPhoto = false
         debounceJob?.cancel()
         scan()
@@ -124,6 +181,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun pickPhoto(u: Uri) {
         uri = u
+        renderedParams = null
         isPhoto = true
         debounceJob?.cancel()
         scanPhoto()
@@ -139,6 +197,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val started = System.nanoTime()
             try {
                 clip = PhotoBuilder.build(ctx, u, p) { if (token == scanToken) scanProgress = it }
+                renderedParams = p
                 scanSeconds = (System.nanoTime() - started) / 1e9f
             } catch (e: CancellationException) {
                 throw e
@@ -161,6 +220,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val r = ClipBuilder.build(ctx, u, p) { if (token == scanToken) scanProgress = it }
                 clip = r.clip
+                renderedParams = p
                 scanSeconds = (System.nanoTime() - started) / 1e9f
                 if (r.note != null) message = r.note
             } catch (e: CancellationException) {

@@ -45,6 +45,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -63,7 +64,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -119,6 +120,7 @@ fun Root(vm: MainViewModel = viewModel()) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var exportRes by rememberSaveable { mutableIntStateOf(0) }
     var withAudio by rememberSaveable { mutableStateOf(true) }
+    var previewFps by rememberSaveable { mutableIntStateOf(15) }
     val clip = vm.clip
 
     val setWallpaper = {
@@ -159,8 +161,29 @@ fun Root(vm: MainViewModel = viewModel()) {
         BoxWithConstraints(Modifier.fillMaxSize().padding(pad)) {
             val previewH = (maxHeight * 0.40f).coerceIn(220.dp, 400.dp)
             Column(Modifier.fillMaxSize()) {
-                Header(hasVideo = clip != null, isPhoto = vm.isPhoto, busy = vm.busy, onPick = pickCurrentType)
-                Preview(vm, previewH, onEmptyClick = pickVideo)
+                Header(hasVideo = clip != null, busy = vm.busy, onPickVideo = pickVideo, onPickPhoto = pickPhoto)
+                Preview(vm, previewH, previewFps, onEmptyClick = pickVideo)
+                if (clip != null && !vm.isPhoto) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("предпросмотр", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        FilterChip(
+                            selected = previewFps == 15,
+                            onClick = { previewFps = 15 },
+                            label = { Text("15 fps") },
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                        FilterChip(
+                            selected = previewFps == 30,
+                            onClick = { previewFps = 30 },
+                            label = { Text("30 fps") },
+                            modifier = Modifier.padding(start = 6.dp),
+                        )
+                    }
+                }
                 StatusLine(vm)
 
                 if (clip == null) {
@@ -183,7 +206,7 @@ fun Root(vm: MainViewModel = viewModel()) {
                         verticalArrangement = Arrangement.spacedBy(20.dp),
                     ) {
                         when (tab) {
-                            0 -> StyleTab(vm)
+                            0 -> StyleTab(vm, vm.isPhoto)
                             1 -> if (vm.isPhoto) PhotoTab(vm) else VideoTab(vm)
                             else -> ExportTab(
                                 clip = clip,
@@ -204,7 +227,12 @@ fun Root(vm: MainViewModel = viewModel()) {
 // ------------------------------------------------------------------ шапка и превью
 
 @Composable
-private fun Header(hasVideo: Boolean, isPhoto: Boolean, busy: Boolean, onPick: () -> Unit) {
+private fun Header(
+    hasVideo: Boolean,
+    busy: Boolean,
+    onPickVideo: () -> Unit,
+    onPickPhoto: () -> Unit,
+) {
     val cursor by rememberInfiniteTransition(label = "cursor").animateFloat(
         initialValue = 1f,
         targetValue = 0f,
@@ -212,7 +240,7 @@ private fun Header(hasVideo: Boolean, isPhoto: Boolean, busy: Boolean, onPick: (
         label = "cursorAlpha",
     )
     Row(
-        Modifier.fillMaxWidth().height(64.dp).padding(start = 20.dp, end = 8.dp),
+        Modifier.fillMaxWidth().height(80.dp).padding(start = 20.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -231,15 +259,20 @@ private fun Header(hasVideo: Boolean, isPhoto: Boolean, busy: Boolean, onPick: (
             )
         }
         if (hasVideo) {
-            TextButton(onClick = onPick, enabled = !busy) { Text(if (isPhoto) "Другое фото" else "Другое видео") }
+            Column(horizontalAlignment = Alignment.End) {
+                TextButton(onClick = onPickVideo, enabled = !busy) { Text("Другое видео") }
+                TextButton(onClick = onPickPhoto, enabled = !busy) { Text("Другое фото") }
+            }
         }
     }
 }
 
 @Composable
-private fun Preview(vm: MainViewModel, height: androidx.compose.ui.unit.Dp, onEmptyClick: () -> Unit) {
+private fun Preview(vm: MainViewModel, height: androidx.compose.ui.unit.Dp, previewFps: Int, onEmptyClick: () -> Unit) {
     val clip = vm.clip
-    val shown = clip ?: vm.demo
+    val shown = remember(clip, vm.params.cols) {
+        clip?.preview((32 + ((vm.params.cols - 40) * 64 / 100)).coerceIn(32, 96)) ?: vm.demo
+    }
     val ratio = shown.aspect
     BoxWithConstraints(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
         val availW = maxWidth - 32.dp
@@ -254,7 +287,7 @@ private fun Preview(vm: MainViewModel, height: androidx.compose.ui.unit.Dp, onEm
                 .then(if (clip == null) Modifier.clickable(onClick = onEmptyClick) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
-            AsciiView(shown, vm.style, Modifier.fillMaxSize())
+            AsciiView(shown, vm.style, Modifier.fillMaxSize(), previewFps)
 
             val p = vm.scanProgress
             if (p != null) {
@@ -310,21 +343,26 @@ private fun StatusLine(vm: MainViewModel) {
 
 /** Рисует клип прямо на Canvas Compose (аппаратный, чёткий в любом размере), кадр берётся по времени. */
 @Composable
-private fun AsciiView(clip: AsciiClip, style: RenderSettings, modifier: Modifier) {
+private fun AsciiView(clip: AsciiClip, style: RenderSettings, modifier: Modifier, previewFps: Int) {
     var size by remember { mutableStateOf(IntSize.Zero) }
-    val renderer = remember(clip, size) {
-        if (size.width > 0 && size.height > 0) AsciiRenderer(clip, style, size.width, size.height) else null
+    val ctx = LocalContext.current
+    val renderer = remember(clip, size, style.glyphPackId, GlyphPacks.cellAspect(style)) {
+        if (size.width > 0 && size.height > 0) {
+            val pack = GlyphPacks.get(GlyphPacks.primaryId(style))
+            AsciiRenderer(clip, style, size.width, size.height, pack, GlyphPacks.typeface(ctx, pack.id))
+        } else null
     }
     var frame by remember(clip) { mutableIntStateOf(0) }
 
-    LaunchedEffect(clip) {
+    LaunchedEffect(clip, previewFps) {
         if (clip.frameCount <= 1) return@LaunchedEffect
-        val start = withFrameNanos { it }
+        val intervalMs = (1000L / previewFps.coerceIn(15, 30)).coerceAtLeast(1L)
+        val start = System.nanoTime()
         while (true) {
-            withFrameNanos { now ->
-                val f = (((now - start) / 1e9) * clip.fps).toInt() % clip.frameCount
-                if (f != frame) frame = f
-            }
+            delay(intervalMs)
+            val elapsed = System.nanoTime() - start
+            val f = ((elapsed / 1_000_000_000.0) * clip.fps).toInt() % clip.frameCount
+            if (f != frame) frame = f
         }
     }
 
@@ -361,8 +399,9 @@ private fun Empty(onPickVideo: () -> Unit, onPickPhoto: () -> Unit) {
 
 // ------------------------------------------------------------------ вкладки
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StyleTab(vm: MainViewModel) {
+private fun StyleTab(vm: MainViewModel, isPhoto: Boolean) {
     val s = vm.style
     Group("Пресеты") {
         ChipRow(Looks.presetNames, vm.selectedPreset) { vm.applyPreset(it) }
@@ -377,10 +416,56 @@ private fun StyleTab(vm: MainViewModel) {
             ChipRow(vm.savedPresets.map { it.first }, -1) { vm.applySavedPreset(it) }
         }
     }
-    Group("Символы") {
-        ChipRow(Looks.charsetNames, s.charset) { vm.updateStyle(s.copy(charset = it)) }
+    Group("Язык символов") {
+        val selected = GlyphPacks.selectedIds(s).toSet()
+        GlyphPacks.all.forEach { pack ->
+            val installed = pack.id in vm.installedGlyphPacks
+            val progress = vm.glyphPackProgress[pack.id]
+            val downloading = pack.id in vm.glyphPackProgress
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(pack.name, style = MaterialTheme.typography.titleSmall)
+                    Text(pack.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (downloading) {
+                        if (progress != null) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(top = 5.dp))
+                        else LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 5.dp))
+                    }
+                }
+                if (installed) {
+                    androidx.compose.material3.Checkbox(
+                        checked = pack.id in selected,
+                        onCheckedChange = { checked ->
+                            val ids = selected.toMutableSet()
+                            if (checked) ids.add(pack.id) else ids.remove(pack.id)
+                            vm.updateStyle(s.copy(glyphPackId = ids.ifEmpty { setOf("english") }.joinToString(",")))
+                        },
+                    )
+                } else {
+                    TextButton(onClick = { vm.downloadGlyphPack(pack.id) }, enabled = !downloading) {
+                        Text(if (downloading) "загрузка" else "загрузить")
+                    }
+                }
+                if (installed && pack.id != "english" && pack.id != "symbols" && pack.id in selected) {
+                    TextButton(onClick = { vm.removeGlyphPack(pack.id) }) { Text("удалить") }
+                }
+            }
+        }
+        Text(
+            "можно включить несколько наборов одновременно. их символы объединяются в одной шкале.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
-    Group("Цвет  ·  ${Looks.paletteNames[s.palette]}") {
+    if (GlyphPacks.selectedIds(s).contains("english")) {
+        Group("Стандартный набор") {
+            ChipRow(Looks.charsetNames, s.charset) { vm.updateStyle(s.copy(charset = it)) }
+        }
+    }
+    Group(if (s.palette == Looks.PALETTE_ORIGINAL) {
+        if (isPhoto) "Цвет фото" else "Цвет видео"
+    } else {
+        "Цвет · ${Looks.paletteNames[s.palette]}"
+    }) {
         PaletteRow(s.palette) { vm.updateStyle(s.copy(palette = it)) }
     }
     Group("Тон") {
@@ -442,8 +527,19 @@ private fun VideoTab(vm: MainViewModel) {
             vm.updateParams(p.copy(aspect = AspectMode.values()[it]))
         }
     }
+    Button(
+        onClick = { vm.renderAgain() },
+        enabled = !vm.busy,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(if (vm.needsRender) "Рендер заново" else "Пересчитать видео")
+    }
     Text(
-        "Видео пересканируется само, когда вы отпускаете ползунок.",
+        if (vm.needsRender) {
+            "Изменения ждут рендера. предпросмотр не запускает полную обработку."
+        } else {
+            "Изменение параметров не запускает рендер автоматически."
+        },
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -458,7 +554,9 @@ private fun PhotoTab(vm: MainViewModel) {
         }
     }
     Group("Формат кадра") {
-        ChipRow(AspectMode.values().map { it.label }, p.aspect.ordinal) {
+        ChipRow(AspectMode.values().map {
+            if (it == AspectMode.SOURCE) "Как в исходнике" else it.label
+        }, p.aspect.ordinal) {
             vm.updateParams(p.copy(aspect = AspectMode.values()[it]))
         }
     }
@@ -513,6 +611,15 @@ private fun ActionBar(vm: MainViewModel, isPhoto: Boolean, onWallpaper: () -> Un
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.navigationBarsPadding().padding(16.dp)) {
             val ep = vm.exportProgress
+            val outputReady = !vm.busy && (isPhoto || !vm.needsRender)
+            if (vm.needsRender && !isPhoto && ep == null) {
+                Text(
+                    "есть неприменённые параметры. сначала нажми «Рендер заново» во вкладке «Видео».",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
             if (ep != null) {
                 Row(
                     Modifier.fillMaxWidth().height(52.dp),
@@ -533,12 +640,12 @@ private fun ActionBar(vm: MainViewModel, isPhoto: Boolean, onWallpaper: () -> Un
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(
                         onClick = onWallpaper,
-                        enabled = !vm.busy,
+                        enabled = outputReady,
                         modifier = Modifier.weight(1f).height(52.dp),
                     ) { Text("На обои") }
                     FilledTonalButton(
                         onClick = onExport,
-                        enabled = !vm.busy,
+                        enabled = outputReady,
                         modifier = Modifier.weight(1f).height(52.dp),
                     ) { Text(if (isPhoto) "В PNG" else "В MP4") }
                 }
@@ -620,7 +727,7 @@ private fun PaletteRow(selected: Int, onSelect: (Int) -> Unit) {
                     .clip(CircleShape)
                     .border(2.dp, ring, CircleShape)
                     .clickable { onSelect(i) }
-                    .semantics { contentDescription = Looks.paletteNames[i] },
+                    .semantics { contentDescription = if (i == Looks.PALETTE_ORIGINAL) "Цвет исходника" else Looks.paletteNames[i] },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(Modifier.size(34.dp).clip(CircleShape).background(fill))

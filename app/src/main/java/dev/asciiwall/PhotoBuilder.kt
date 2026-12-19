@@ -33,7 +33,8 @@ object PhotoBuilder {
                     (info.size.height * scale).roundToInt().coerceAtLeast(1),
                 )
             }
-            decoder.isMutableRequired = false
+            decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE)
+            decoder.isMutableRequired = true
         }
 
         try {
@@ -47,7 +48,7 @@ object PhotoBuilder {
                 AspectMode.WIDE -> 16f / 9f
             }
             val cols = p.cols.coerceIn(40, 140)
-            val rows = (cols / target * CELL_ASPECT).roundToInt().coerceAtLeast(8)
+            val rows = (cols / target * p.cellAspect).roundToInt().coerceAtLeast(8)
             val small = Bitmap.createBitmap(cols, rows, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(small)
             canvas.drawColor(Color.BLACK)

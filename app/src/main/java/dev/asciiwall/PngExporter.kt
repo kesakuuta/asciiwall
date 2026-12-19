@@ -27,7 +27,10 @@ object PngExporter {
         var uri: Uri? = null
         try {
             val canvas = Canvas(bitmap)
-            AsciiRenderer(clip, style, width, height).draw(canvas, 0)
+            run {
+                val glyphPack = GlyphPacks.get(GlyphPacks.primaryId(style))
+                AsciiRenderer(clip, style, width, height, glyphPack, GlyphPacks.typeface(ctx, glyphPack.id)).draw(canvas, 0)
+            }
             coroutineContext.ensureActive()
 
             val values = ContentValues().apply {

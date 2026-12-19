@@ -34,6 +34,7 @@ data class BuildParams(
     val fps: Int = 15,
     val seconds: Int = 12,
     val aspect: AspectMode = AspectMode.PHONE,
+    val cellAspect: Float = CELL_ASPECT,
 )
 
 /** Параметры внешнего вида. Применяются мгновенно, без пересканирования. */
@@ -44,6 +45,8 @@ data class RenderSettings(
     val brightness: Float = 0f,
     val invert: Boolean = false,
     val glow: Float = 0.5f,
+    val glyphPackId: String = "english",
+    val customGlyphs: String = "",
 ) {
     fun toJson(): String = JSONObject()
         .put("charset", charset)
@@ -52,6 +55,8 @@ data class RenderSettings(
         .put("brightness", brightness.toDouble())
         .put("invert", invert)
         .put("glow", glow.toDouble())
+        .put("glyphPackId", glyphPackId)
+        .put("customGlyphs", customGlyphs)
         .toString()
 
     companion object {
@@ -67,6 +72,13 @@ data class RenderSettings(
                     brightness = j.optDouble("brightness", d.brightness.toDouble()).toFloat(),
                     invert = j.optBoolean("invert", d.invert),
                     glow = j.optDouble("glow", d.glow.toDouble()).toFloat(),
+                    glyphPackId = j.optString("glyphPackId", d.glyphPackId).split(',')
+                        .map { it.trim() }
+                        .filter { id -> GlyphPacks.all.any { it.id == id } }
+                        .distinct()
+                        .joinToString(",")
+                        .ifBlank { "english" },
+                    customGlyphs = GlyphPacks.splitGraphemes(j.optString("customGlyphs", d.customGlyphs)).filter { it in GlyphPacks.splitGraphemes(GlyphPacks.SYMBOL_GLYPHS) }.joinToString(""),
                 )
             } catch (e: Exception) {
                 RenderSettings()
@@ -86,7 +98,7 @@ object Looks {
     )
 
     const val BLOCKS_INDEX = 2
-    val paletteNames = listOf("Белый", "Фосфор", "Янтарь", "Лёд", "Цвет видео")
+    val paletteNames = listOf("Белый", "Фосфор", "Янтарь", "Лёд", "Цвет исходника")
     const val PALETTE_ORIGINAL = 4
     // Android-friendly presets built only from effects supported by the renderer.
     val presetNames = listOf(
@@ -100,7 +112,7 @@ object Looks {
         val base = current.copy(brightness = 0f, invert = false)
         return when (index.coerceIn(presetNames.indices)) {
             0 -> base.copy(charset = 1, palette = 1, contrast = 1.55f, glow = 0.75f)
-            1 -> RenderSettings()
+            1 -> base.copy(charset = 0, palette = 1, contrast = 1.2f, glow = 0.5f)
             2 -> base.copy(charset = 1, palette = 2, contrast = 1.75f, brightness = -0.04f, glow = 0.9f)
             3 -> base.copy(charset = 1, palette = 0, contrast = 1.8f, brightness = -0.08f, glow = 0.35f)
             4 -> base.copy(charset = 4, palette = 1, contrast = 1.45f, glow = 0.8f)
@@ -148,6 +160,46 @@ class AsciiClip(
     val cells: Int get() = cols * rows
     val frameCount: Int get() = frames.size
     val durationUs: Long get() = (frameCount * 1_000_000.0 / fps).toLong()
+
+    /**
+     * Лёгкая версия клипа только для экрана предпросмотра.
+     * Кадры уменьшаются лениво и кэшируется только последний, поэтому не дублируем
+     * гигабайты видеобуфера в памяти. Экспорт и обои используют исходный клип.
+     */
+    fun preview(targetCols: Int = 64): AsciiClip {
+        val target = targetCols.coerceIn(16, 96)
+        if (target == cols) return this
+        val targetRows = (rows * target.toFloat() / cols).toInt().coerceAtLeast(1)
+        val targetCells = target * targetRows
+        val sourceCells = cells
+        val reducedFrames = object : AbstractList<ByteArray>() {
+            private var cachedIndex = -1
+            private var cachedFrame: ByteArray? = null
+
+            override val size: Int get() = frames.size
+
+            override fun get(index: Int): ByteArray {
+                if (index !in indices) throw IndexOutOfBoundsException(index)
+                if (cachedIndex == index) return cachedFrame!!
+                val source = frames[index]
+                val result = ByteArray(targetCells * 4)
+                for (y in 0 until targetRows) {
+                    val sourceY = (((y + 0.5f) * rows) / targetRows).toInt().coerceIn(0, rows - 1)
+                    for (x in 0 until target) {
+                        val sourceX = (((x + 0.5f) * cols) / target).toInt().coerceIn(0, cols - 1)
+                        val srcIndex = sourceY * cols + sourceX
+                        val dstIndex = y * target + x
+                        result[dstIndex] = source[srcIndex]
+                        System.arraycopy(source, sourceCells + srcIndex * 3, result, targetCells + dstIndex * 3, 3)
+                    }
+                }
+                cachedIndex = index
+                cachedFrame = result
+                return result
+            }
+        }
+        return AsciiClip(target, targetRows, fps, aspect, reducedFrames)
+    }
 
     fun save(file: File) {
         val tmp = File(file.path + ".tmp")
