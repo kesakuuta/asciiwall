@@ -128,7 +128,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun applySavedPreset(index: Int) {
         val preset = savedPresets.getOrNull(index) ?: return
         if (preset.second.glyphPackId !in installedGlyphPacks) {
-            message = "Сначала загрузите набор «${GlyphPacks.get(preset.second.glyphPackId).name»"
+            message = "Сначала загрузите набор «${GlyphPacks.get(preset.second.glyphPackId).name}»"
             return
         }
         updateStyle(preset.second)
