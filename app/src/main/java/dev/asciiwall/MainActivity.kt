@@ -45,6 +45,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -388,6 +389,7 @@ private fun Empty(onPickVideo: () -> Unit, onPickPhoto: () -> Unit) {
 
 // ------------------------------------------------------------------ вкладки
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StyleTab(vm: MainViewModel) {
     val s = vm.style
@@ -444,8 +446,66 @@ private fun StyleTab(vm: MainViewModel) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-    if (s.glyphPackId == "english") {
-        Group("Символы") {
+    Group("Свои символы и emoji") {
+        Text(
+            "вставь любые emoji, знаки или символы из разных языков. порядок слева направо задаёт переход от светлых к плотным.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedTextField(
+            value = s.customGlyphs,
+            onValueChange = { vm.updateStyle(s.copy(customGlyphs = it.take(2000))) },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Мой набор символов") },
+            placeholder = { Text("😀✨🔥░▒▓█あ漢字") },
+            minLines = 2,
+            maxLines = 4,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            FilterChip(
+                selected = false,
+                onClick = { vm.updateStyle(s.copy(customGlyphs = GlyphPacks.mergeGlyphs(s.customGlyphs, GlyphPacks.EMOJI_GLYPHS))) },
+                label = { Text("добавить emoji") },
+            )
+            FilterChip(
+                selected = false,
+                onClick = { vm.updateStyle(s.copy(customGlyphs = GlyphPacks.mergeGlyphs(s.customGlyphs, GlyphPacks.SYMBOL_GLYPHS))) },
+                label = { Text("символы") },
+            )
+            FilterChip(
+                selected = false,
+                onClick = { vm.updateStyle(s.copy(customGlyphs = GlyphPacks.mergeGlyphs(s.customGlyphs, GlyphPacks.CYRILLIC_GLYPHS))) },
+                label = { Text("кириллица") },
+            )
+            FilterChip(
+                selected = false,
+                onClick = { vm.updateStyle(s.copy(customGlyphs = GlyphPacks.mergeGlyphs(s.customGlyphs, GlyphPacks.GREEK_GLYPHS))) },
+                label = { Text("греческий") },
+            )
+            FilterChip(
+                selected = false,
+                onClick = { vm.updateStyle(s.copy(customGlyphs = GlyphPacks.mergeGlyphs(s.customGlyphs, GlyphPacks.get("japanese").glyphs.joinToString("")))) },
+                label = { Text("японский") },
+            )
+            FilterChip(
+                selected = false,
+                onClick = { vm.updateStyle(s.copy(customGlyphs = GlyphPacks.mergeGlyphs(s.customGlyphs, GlyphPacks.get("chinese-simplified").glyphs.joinToString("")))) },
+                label = { Text("中文") },
+            )
+            if (s.customGlyphs.isNotEmpty()) {
+                FilterChip(
+                    selected = false,
+                    onClick = { vm.updateStyle(s.copy(customGlyphs = "")) },
+                    label = { Text("сбросить набор") },
+                )
+            }
+        }
+    }
+    if (s.glyphPackId == "english" && s.customGlyphs.isEmpty()) {
+        Group("Стандартный набор") {
             ChipRow(Looks.charsetNames, s.charset) { vm.updateStyle(s.copy(charset = it)) }
         }
     }
@@ -511,8 +571,19 @@ private fun VideoTab(vm: MainViewModel) {
             vm.updateParams(p.copy(aspect = AspectMode.values()[it]))
         }
     }
+    Button(
+        onClick = { vm.renderAgain() },
+        enabled = !vm.busy,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(if (vm.needsRender) "Рендер заново" else "Пересчитать видео")
+    }
     Text(
-        "Видео пересканируется само, когда вы отпускаете ползунок.",
+        if (vm.needsRender) {
+            "Изменения ждут рендера. предпросмотр не запускает полную обработку."
+        } else {
+            "Изменение параметров не запускает рендер автоматически."
+        },
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
