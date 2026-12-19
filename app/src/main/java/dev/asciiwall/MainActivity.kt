@@ -274,7 +274,7 @@ private fun StyleCard(vm: MainViewModel) {
     val s = vm.style
     SectionCard("Стиль") {
         Text("Пресеты", style = MaterialTheme.typography.labelLarge)
-        ChipRow(Looks.presetNames, -1) { vm.applyPreset(it) }
+        ChipRow(Looks.presetNames, vm.selectedPreset) { vm.applyPreset(it) }
         OutlinedButton(
             onClick = { vm.randomizeStyle() },
             modifier = Modifier.fillMaxWidth(),
