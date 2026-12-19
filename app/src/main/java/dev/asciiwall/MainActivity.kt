@@ -446,78 +446,32 @@ private fun StyleTab(vm: MainViewModel) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-    Group("Свои символы и emoji") {
-        Text(
-            "вставь любые emoji, знаки или символы из разных языков. порядок слева направо задаёт переход от светлых к плотным.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        OutlinedTextField(
-            value = s.customGlyphs,
-            onValueChange = { vm.updateStyle(s.copy(customGlyphs = GlyphPacks.splitGraphemes(it).take(500).joinToString(""))) },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Мой набор символов") },
-            placeholder = { Text("😀✨🔥░▒▓█あ漢字") },
-            minLines = 2,
-            maxLines = 4,
-        )
-        val selectedGlyphs = remember(s.customGlyphs) { GlyphPacks.splitGraphemes(s.customGlyphs).toSet() }
-        Text("выбери отдельные emoji и знаки:", style = MaterialTheme.typography.labelMedium)
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            (GlyphPacks.splitGraphemes(GlyphPacks.EMOJI_GLYPHS) +
-                GlyphPacks.splitGraphemes(GlyphPacks.SYMBOL_GLYPHS)).forEach { glyph ->
-                FilterChip(
-                    selected = glyph in selectedGlyphs,
-                    onClick = {
+    Group("Дополнительные символы") {
+        val selectedGlyphs = remember(s.customGlyphs) {
+            GlyphPacks.splitGraphemes(s.customGlyphs).toSet()
+        }
+        GlyphPacks.splitGraphemes(GlyphPacks.SYMBOL_GLYPHS).forEach { glyph ->
+            Row(
+                Modifier.fillMaxWidth().clickable {
+                    vm.updateStyle(s.copy(customGlyphs = GlyphPacks.toggleGlyph(s.customGlyphs, glyph)))
+                }.padding(vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                androidx.compose.material3.Checkbox(
+                    checked = glyph in selectedGlyphs,
+                    onCheckedChange = {
                         vm.updateStyle(s.copy(customGlyphs = GlyphPacks.toggleGlyph(s.customGlyphs, glyph)))
                     },
-                    label = { Text(glyph) },
                 )
+                Text(glyph, style = MaterialTheme.typography.titleMedium)
             }
         }
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            FilterChip(
-                selected = false,
-                onClick = { vm.updateStyle(s.copy(customGlyphs = GlyphPacks.mergeGlyphs(s.customGlyphs, GlyphPacks.EMOJI_GLYPHS))) },
-                label = { Text("добавить emoji") },
-            )
-            FilterChip(
-                selected = false,
-                onClick = { vm.updateStyle(s.copy(customGlyphs = GlyphPacks.mergeGlyphs(s.customGlyphs, GlyphPacks.SYMBOL_GLYPHS))) },
-                label = { Text("символы") },
-            )
-            FilterChip(
-                selected = false,
-                onClick = { vm.updateStyle(s.copy(customGlyphs = GlyphPacks.mergeGlyphs(s.customGlyphs, GlyphPacks.CYRILLIC_GLYPHS))) },
-                label = { Text("кириллица") },
-            )
-            FilterChip(
-                selected = false,
-                onClick = { vm.updateStyle(s.copy(customGlyphs = GlyphPacks.mergeGlyphs(s.customGlyphs, GlyphPacks.GREEK_GLYPHS))) },
-                label = { Text("греческий") },
-            )
-            FilterChip(
-                selected = false,
-                onClick = { vm.updateStyle(s.copy(customGlyphs = GlyphPacks.mergeGlyphs(s.customGlyphs, GlyphPacks.get("japanese").glyphs.joinToString("")))) },
-                label = { Text("японский") },
-            )
-            FilterChip(
-                selected = false,
-                onClick = { vm.updateStyle(s.copy(customGlyphs = GlyphPacks.mergeGlyphs(s.customGlyphs, GlyphPacks.get("chinese-simplified").glyphs.joinToString("")))) },
-                label = { Text("中文") },
-            )
-            if (s.customGlyphs.isNotEmpty()) {
-                FilterChip(
-                    selected = false,
-                    onClick = { vm.updateStyle(s.copy(customGlyphs = "")) },
-                    label = { Text("сбросить набор") },
-                )
+        if (s.customGlyphs.isNotEmpty()) {
+            TextButton(
+                onClick = { vm.updateStyle(s.copy(customGlyphs = "")) },
+                modifier = Modifier.align(Alignment.End),
+            ) {
+                Text("сбросить")
             }
         }
     }
