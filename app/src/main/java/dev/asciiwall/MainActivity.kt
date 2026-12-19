@@ -461,6 +461,23 @@ private fun StyleTab(vm: MainViewModel) {
             minLines = 2,
             maxLines = 4,
         )
+        val selectedGlyphs = remember(s.customGlyphs) { GlyphPacks.splitGraphemes(s.customGlyphs).toSet() }
+        Text("выбери отдельные emoji и знаки:", style = MaterialTheme.typography.labelMedium)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            (GlyphPacks.splitGraphemes(GlyphPacks.EMOJI_GLYPHS) +
+                GlyphPacks.splitGraphemes(GlyphPacks.SYMBOL_GLYPHS)).forEach { glyph ->
+                FilterChip(
+                    selected = glyph in selectedGlyphs,
+                    onClick = {
+                        vm.updateStyle(s.copy(customGlyphs = GlyphPacks.toggleGlyph(s.customGlyphs, glyph)))
+                    },
+                    label = { Text(glyph) },
+                )
+            }
+        }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
