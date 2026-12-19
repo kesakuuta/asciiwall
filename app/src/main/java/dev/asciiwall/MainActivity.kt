@@ -318,6 +318,7 @@ private fun AsciiView(clip: AsciiClip, style: RenderSettings, modifier: Modifier
     var frame by remember(clip) { mutableIntStateOf(0) }
 
     LaunchedEffect(clip) {
+        if (clip.frameCount <= 1) return@LaunchedEffect
         val start = withFrameNanos { it }
         while (true) {
             withFrameNanos { now ->
