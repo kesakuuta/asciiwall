@@ -142,7 +142,8 @@ object Mp4Exporter {
                 return surface.lockCanvas(null)
             }
 
-            val renderer = AsciiRenderer(clip, style, w, h)
+            val glyphPack = GlyphPacks.get(style.glyphPackId)
+            val renderer = AsciiRenderer(clip, style, w, h, glyphPack, GlyphPacks.typeface(ctx, glyphPack.id))
             val info = MediaCodec.BufferInfo()
             var videoTrack = -1
             var audioTrack = -1
