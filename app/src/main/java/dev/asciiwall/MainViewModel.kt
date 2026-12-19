@@ -63,7 +63,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun saveCurrentPreset() {
-        val updated = (savedPresets + ("Мой стиль ${savedPresets.size + 1}" to style)).takeLast(12)
+        val nextNumber = (savedPresets.mapNotNull { it.first.substringAfterLast(" ").toIntOrNull() }.maxOrNull() ?: 0) + 1
+        val updated = (savedPresets + ("Мой стиль $nextNumber" to style)).takeLast(12)
         savedPresets = updated
         val array = JSONArray()
         updated.forEach { (name, settings) ->
