@@ -112,7 +112,7 @@ object GlyphPacks {
         File(File(context.filesDir, "glyph-packs/$id"), "font.ttf")
 
     fun isInstalled(context: Context, id: String): Boolean =
-        id == "english" || fontFile(context, id).let { it.isFile && it.length() > 1024L }
+        id == "english" || id == "symbols" || fontFile(context, id).let { it.isFile && it.length() > 1024L }
 
     fun typeface(context: Context, id: String): Typeface {
         if (id == "english") return Typeface.MONOSPACE
