@@ -101,7 +101,11 @@ class AsciiWallpaperService : WallpaperService() {
             val stamp = if (file.exists()) file.lastModified() else -1L
             if (stamp == loadedStamp) {
                 val currentStyle = style()
-                if (renderer?.settings?.glyphPackId != currentStyle.glyphPackId) {
+                val oldStyle = renderer?.settings
+                if (oldStyle == null ||
+                    oldStyle.glyphPackId != currentStyle.glyphPackId ||
+                    GlyphPacks.cellAspect(oldStyle) != GlyphPacks.cellAspect(currentStyle)
+                ) {
                     rebuildRenderer()
                 } else {
                     renderer?.settings = currentStyle
