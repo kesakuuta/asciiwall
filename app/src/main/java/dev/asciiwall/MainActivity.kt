@@ -161,7 +161,7 @@ fun Root(vm: MainViewModel = viewModel()) {
         BoxWithConstraints(Modifier.fillMaxSize().padding(pad)) {
             val previewH = (maxHeight * 0.40f).coerceIn(220.dp, 400.dp)
             Column(Modifier.fillMaxSize()) {
-                Header(hasVideo = clip != null, isPhoto = vm.isPhoto, busy = vm.busy, onPick = pickCurrentType)
+                Header(hasVideo = clip != null, busy = vm.busy, onPickVideo = pickVideo, onPickPhoto = pickPhoto)
                 Preview(vm, previewH, previewFps, onEmptyClick = pickVideo)
                 if (clip != null && !vm.isPhoto) {
                     Row(
@@ -227,7 +227,12 @@ fun Root(vm: MainViewModel = viewModel()) {
 // ------------------------------------------------------------------ шапка и превью
 
 @Composable
-private fun Header(hasVideo: Boolean, isPhoto: Boolean, busy: Boolean, onPick: () -> Unit) {
+private fun Header(
+    hasVideo: Boolean,
+    busy: Boolean,
+    onPickVideo: () -> Unit,
+    onPickPhoto: () -> Unit,
+) {
     val cursor by rememberInfiniteTransition(label = "cursor").animateFloat(
         initialValue = 1f,
         targetValue = 0f,
@@ -235,7 +240,7 @@ private fun Header(hasVideo: Boolean, isPhoto: Boolean, busy: Boolean, onPick: (
         label = "cursorAlpha",
     )
     Row(
-        Modifier.fillMaxWidth().height(64.dp).padding(start = 20.dp, end = 8.dp),
+        Modifier.fillMaxWidth().height(80.dp).padding(start = 20.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -254,7 +259,10 @@ private fun Header(hasVideo: Boolean, isPhoto: Boolean, busy: Boolean, onPick: (
             )
         }
         if (hasVideo) {
-            TextButton(onClick = onPick, enabled = !busy) { Text(if (isPhoto) "Другое фото" else "Другое видео") }
+            Column(horizontalAlignment = Alignment.End) {
+                TextButton(onClick = onPickVideo, enabled = !busy) { Text("Другое видео") }
+                TextButton(onClick = onPickPhoto, enabled = !busy) { Text("Другое фото") }
+            }
         }
     }
 }
