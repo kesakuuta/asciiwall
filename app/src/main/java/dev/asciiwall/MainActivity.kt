@@ -148,7 +148,6 @@ fun Root(vm: MainViewModel = viewModel()) {
                     vm = vm,
                     isPhoto = vm.isPhoto,
                     onWallpaper = setWallpaper,
-                    isPhoto = vm.isPhoto,
                     onExport = {
                         if (vm.isPhoto) vm.exportPng(if (exportRes == 0) 1080 else 1440)
                         else vm.exportMp4(withAudio, if (exportRes == 0) 720 else 1080)
@@ -439,7 +438,8 @@ private fun ExportTab(
     audio: Boolean,
     onAudio: (Boolean) -> Unit,
 ) {
-    val (w, h) = Mp4Exporter.outputSize(clip.aspect, if (res == 0) 720 else 1080)
+    val shortSide = if (isPhoto) { if (res == 0) 1080 else 1440 } else { if (res == 0) 720 else 1080 }
+    val (w, h) = Mp4Exporter.outputSize(clip.aspect, shortSide)
     Group(if (isPhoto) "Размер изображения" else "Разрешение") {
         ChipRow(if (isPhoto) listOf("1080p", "1440p") else listOf("720p", "1080p"), res, onRes)
         Text(
