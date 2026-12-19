@@ -11,6 +11,7 @@ import java.io.FileOutputStream
 import java.util.zip.Deflater
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
+import kotlin.random.Random
 
 /** Ширина символа / высота символа в моноширинном шрифте. */
 const val CELL_ASPECT = 0.55f
