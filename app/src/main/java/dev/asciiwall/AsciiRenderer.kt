@@ -23,11 +23,13 @@ class AsciiRenderer(
     settings: RenderSettings,
     private val outW: Int,
     private val outH: Int,
+    private val glyphPack: GlyphPack = GlyphPacks.get(settings.glyphPackId),
+    typeface: Typeface = Typeface.MONOSPACE,
 ) {
     private val bg = 0xFF050706.toInt()
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.MONOSPACE
+        typeface = typeface
         textAlign = Paint.Align.CENTER
     }
     private val rectPaint = Paint()
@@ -38,7 +40,7 @@ class AsciiRenderer(
     private val offY: Float
     private val baseline: Float
 
-    private var ramp: CharArray = charArrayOf(' ')
+    private var ramp: List<String> = listOf(" ")
     private var blocks = false
     private val lut = IntArray(256)
 
@@ -91,11 +93,11 @@ class AsciiRenderer(
     private var wide: Glow? = null
 
     init {
-        val gridW = clip.cols * CELL_ASPECT
+        val gridW = clip.cols * glyphPack.cellAspect
         val gridH = clip.rows.toFloat()
         val scale = max(outW / gridW, outH / gridH)
         cellH = scale
-        cellW = scale * CELL_ASPECT
+        cellW = scale * glyphPack.cellAspect
         offX = (outW - clip.cols * cellW) / 2f
         offY = (outH - clip.rows * cellH) / 2f
         paint.textSize = cellH * 0.92f
@@ -106,8 +108,8 @@ class AsciiRenderer(
     private fun applySettings() {
         val s = settings
         val idx = s.charset.coerceIn(0, Looks.ramps.lastIndex)
-        ramp = Looks.ramps[idx].toCharArray()
-        blocks = idx == Looks.BLOCKS_INDEX
+        ramp = if (glyphPack.id == "english") Looks.ramps[idx].map { it.toString() } else glyphPack.glyphs
+        blocks = glyphPack.id == "english" && idx == Looks.BLOCKS_INDEX
         val base = Looks.paletteColors[s.palette.coerceIn(0, Looks.paletteColors.lastIndex)]
         val br = (base shr 16) and 255
         val bgc = (base shr 8) and 255
@@ -149,7 +151,7 @@ class AsciiRenderer(
         val cells = clip.cells
         val n = ramp.size
         val original = s.palette == Looks.PALETTE_ORIGINAL
-        val spaceFirst = ramp[0] == ' '
+        val spaceFirst = ramp.firstOrNull() == " " || ramp.firstOrNull() == "　"
         val tg = tight
         val wg = wide
 
@@ -189,7 +191,7 @@ class AsciiRenderer(
                     c.drawRect(cx - cellW / 2f, cy - cellH / 2f, cx + cellW / 2f, cy + cellH / 2f, rectPaint)
                 } else {
                     paint.color = color
-                    c.drawText(ramp, k, 1, cx, by, paint)
+                    c.drawText(ramp[k], cx, by, paint)
                 }
 
                 if (useGlow) {
