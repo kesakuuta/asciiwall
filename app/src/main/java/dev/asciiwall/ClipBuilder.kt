@@ -18,7 +18,7 @@ import kotlin.math.roundToInt
 object ClipBuilder {
     private const val MAX_CLIP_MEMORY_BYTES = 64L * 1024L * 1024L
 
-    /** Видео -> последовательность ASCII-кадров (яркость + цвет на ячейку). */
+    /** Видео -> последовательность ASCII-кадров (яркость + RGB на ячейку). */
     suspend fun build(
         ctx: Context,
         uri: Uri,
@@ -54,7 +54,6 @@ object ClipBuilder {
                 "слишком большой клип для памяти. уменьши длительность или детализацию"
             }
 
-            // Запрашиваем кадр с запасом (2x к сетке), чтобы потом усреднить.
             val reqW: Int
             val reqH: Int
             if (srcAspect > target) {
@@ -98,19 +97,11 @@ object ClipBuilder {
                     bmp.recycle()
                     small.getPixels(px, 0, cols, 0, 0, cols, rows)
 
-                    val f = ByteArray(n * 4)
-                    for (k in 0 until n) {
-                        val c = px[k]
-                        val r = (c shr 16) and 255
-                        val g = (c shr 8) and 255
-                        val b = c and 255
-                        f[k] = ((r * 299 + g * 587 + b * 114) / 1000).toByte()
-                        f[n + 3 * k] = r.toByte()
-                        f[n + 3 * k + 1] = g.toByte()
-                        f[n + 3 * k + 2] = b.toByte()
-                    }
-                    frames.add(f)
-                    prev = f
+                    // The pixel loop is native Rust when the JNI library is present.
+                    // A bit-identical Kotlin fallback keeps the app functional without NDK.
+                    val frame = RustCore.convertArgbToFrame(px, cols, rows)
+                    frames.add(frame)
+                    prev = frame
                 }
                 onProgress((i + 1f) / total)
             }
