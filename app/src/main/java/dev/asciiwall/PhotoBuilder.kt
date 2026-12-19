@@ -6,7 +6,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
-import android.graphics.RectF
 import android.graphics.ImageDecoder
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
@@ -35,7 +34,7 @@ object PhotoBuilder {
                 )
             }
             decoder.isMutableRequired = false
-        }.copy(Bitmap.Config.ARGB_8888, false)
+        }
 
         try {
             coroutineContext.ensureActive()
