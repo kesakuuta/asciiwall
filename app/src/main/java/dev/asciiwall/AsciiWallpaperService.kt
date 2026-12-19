@@ -14,15 +14,8 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Live wallpaper renderer.
- *
- * The engine never resizes the framework-owned Surface. Some OEM wallpaper
- * pickers (notably heavily customized launchers) tear down the preview surface
- * when setFixedSize() is called from onSurfaceChanged(), which can make the
- * wallpaper silently fall back to the system default.
- *
- * Rendering is isolated from the app/UI main thread and uses a bounded
- * off-screen resolution to keep bloom buffers from exhausting the app heap.
+ * Live wallpaper renderer. Rendering stays off the app/UI thread and never
+ * resizes the framework-owned Surface.
  */
 class AsciiWallpaperService : WallpaperService() {
 
@@ -31,7 +24,7 @@ class AsciiWallpaperService : WallpaperService() {
     private inner class AsciiEngine : Engine() {
         private val renderThread = HandlerThread(
             "ascii-wallpaper-render",
-            Process.THREAD_PRIORITY_BACKGROUND,
+            Process.THREAD_PRIORITY_DISPLAY,
         ).apply { start() }
         private val renderHandler = Handler(renderThread.looper)
 
@@ -40,7 +33,7 @@ class AsciiWallpaperService : WallpaperService() {
         @Volatile private var surfaceWidth = 0
         @Volatile private var surfaceHeight = 0
 
-        // The following fields are owned exclusively by renderThread.
+        // These fields are owned exclusively by renderThread.
         private var clip: AsciiClip? = null
         private var renderer: AsciiRenderer? = null
         private var loadedStamp = Long.MIN_VALUE
@@ -48,22 +41,28 @@ class AsciiWallpaperService : WallpaperService() {
         private var renderWidth = 0
         private var renderHeight = 0
         private var frame = 0
-        private var nextFrameAt = 0L
+        private var nextFrameAtNs = 0L
 
         private val tick = object : Runnable {
             override fun run() {
                 if (!visible || !surfaceReady) return
                 drawFrame()
+
                 val current = clip
                 if (visible && surfaceReady && current != null && current.frameCount > 0) {
-                    val interval = (1000f / current.fps.coerceIn(1f, 30f)).toLong().coerceAtLeast(1L)
-                    val now = SystemClock.uptimeMillis()
-                    if (nextFrameAt == 0L || now - nextFrameAt > interval * 2) {
-                        nextFrameAt = now + interval
+                    val fps = current.fps.coerceIn(1f, MAX_WALLPAPER_FPS.toFloat())
+                    val intervalNs = (1_000_000_000.0 / fps).toLong().coerceAtLeast(1L)
+                    val nowNs = SystemClock.elapsedRealtimeNanos()
+                    if (nextFrameAtNs == 0L || nowNs - nextFrameAtNs > intervalNs * 2) {
+                        nextFrameAtNs = nowNs + intervalNs
                     } else {
-                        nextFrameAt += interval
+                        nextFrameAtNs += intervalNs
                     }
-                    renderHandler.postAtTime(this, nextFrameAt)
+                    // Handler uses millisecond deadlines. Rounding up avoids
+                    // scheduling earlier than the intended 60/120 Hz deadline.
+                    val delayMs = ((nextFrameAtNs - SystemClock.elapsedRealtimeNanos())
+                        .coerceAtLeast(0L) + 999_999L) / 1_000_000L
+                    renderHandler.postDelayed(this, delayMs)
                 }
             }
         }
@@ -82,8 +81,6 @@ class AsciiWallpaperService : WallpaperService() {
                 return
             }
 
-            // Keep the aspect ratio but cap the short side. This limits the
-            // full-size glow bitmap and its downsample pyramid on high-res phones.
             val shortSide = min(width, height)
             val scale = if (shortSide > MAX_RENDER_SHORT_SIDE) {
                 MAX_RENDER_SHORT_SIDE.toFloat() / shortSide
@@ -127,7 +124,7 @@ class AsciiWallpaperService : WallpaperService() {
 
         private fun restartLoop() {
             renderHandler.removeCallbacks(tick)
-            nextFrameAt = 0L
+            nextFrameAtNs = 0L
             if (visible && surfaceReady) renderHandler.post(tick)
         }
 
@@ -164,7 +161,7 @@ class AsciiWallpaperService : WallpaperService() {
                     restartLoop()
                 } else {
                     renderHandler.removeCallbacks(tick)
-                    nextFrameAt = 0L
+                    nextFrameAtNs = 0L
                 }
             }
         }
@@ -173,7 +170,7 @@ class AsciiWallpaperService : WallpaperService() {
             surfaceReady = false
             renderHandler.post {
                 renderHandler.removeCallbacks(tick)
-                nextFrameAt = 0L
+                nextFrameAtNs = 0L
             }
             super.onSurfaceDestroyed(holder)
         }
@@ -219,5 +216,6 @@ class AsciiWallpaperService : WallpaperService() {
     companion object {
         private const val TAG = "AsciiWallpaper"
         private const val MAX_RENDER_SHORT_SIDE = 720
+        private const val MAX_WALLPAPER_FPS = 120
     }
 }
