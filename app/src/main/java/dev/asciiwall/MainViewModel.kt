@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -28,6 +29,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var style by mutableStateOf(RenderSettings.fromJson(prefs.getString(PREF_STYLE, null)))
         private set
+    var selectedPreset by mutableIntStateOf(-1)
+        private set
     var scanProgress by mutableStateOf<Float?>(null)
         private set
     var exportProgress by mutableStateOf<Float?>(null)
@@ -41,11 +44,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateStyle(s: RenderSettings) {
         style = s
+        selectedPreset = -1
         prefs.edit().putString(PREF_STYLE, s.toJson()).apply()
     }
 
     fun applyPreset(index: Int) {
-        updateStyle(Looks.preset(index, style))
+        style = Looks.preset(index, style)
+        selectedPreset = index
+        prefs.edit().putString(PREF_STYLE, style.toJson()).apply()
     }
 
     fun randomizeStyle() {
