@@ -191,7 +191,7 @@ private fun PreviewBox(vm: MainViewModel) {
 
 @Composable
 private fun AsciiPreview(clip: AsciiClip, style: RenderSettings, modifier: Modifier) {
-    val outW = 540
+    val outW = 360
     val outH = (outW / clip.aspect).roundToInt().coerceAtLeast(64)
     val bmp = remember(clip) { Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888) }
     val renderer = remember(clip) { AsciiRenderer(clip, style, outW, outH) }
@@ -311,7 +311,7 @@ private fun StyleCard(vm: MainViewModel) {
 @Composable
 private fun ScanCard(vm: MainViewModel) {
     val p = vm.params
-    var experimental120 by remember { mutableStateOf(false) }
+    var experimental120 by remember { mutableStateOf(vm.params.fps > 60) }
     val maxFps = if (experimental120) 120 else 60
     SectionCard("Сканирование") {
         LabeledSlider("Детализация (столбцов)", "${p.cols}", p.cols.toFloat(), 40f..140f, steps = 9, enabled = !vm.busy) {
