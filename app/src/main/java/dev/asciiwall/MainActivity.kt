@@ -109,7 +109,12 @@ fun Root(vm: MainViewModel = viewModel()) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) vm.pick(uri)
     }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) vm.pickPhoto(uri)
+    }
     val pickVideo = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
+    val pickPhoto = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    val pickCurrentType = { if (vm.isPhoto) pickPhoto() else pickVideo() }
 
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var exportRes by rememberSaveable { mutableIntStateOf(0) }
@@ -141,8 +146,13 @@ fun Root(vm: MainViewModel = viewModel()) {
             if (clip != null) {
                 ActionBar(
                     vm = vm,
+                    isPhoto = vm.isPhoto,
                     onWallpaper = setWallpaper,
-                    onExport = { vm.exportMp4(withAudio, if (exportRes == 0) 720 else 1080) },
+                    isPhoto = vm.isPhoto,
+                    onExport = {
+                        if (vm.isPhoto) vm.exportPng(if (exportRes == 0) 1080 else 1440)
+                        else vm.exportMp4(withAudio, if (exportRes == 0) 720 else 1080)
+                    },
                 )
             }
         },
@@ -150,18 +160,18 @@ fun Root(vm: MainViewModel = viewModel()) {
         BoxWithConstraints(Modifier.fillMaxSize().padding(pad)) {
             val previewH = (maxHeight * 0.40f).coerceIn(220.dp, 400.dp)
             Column(Modifier.fillMaxSize()) {
-                Header(hasVideo = clip != null, busy = vm.busy, onPick = pickVideo)
+                Header(hasVideo = clip != null, isPhoto = vm.isPhoto, busy = vm.busy, onPick = pickCurrentType)
                 Preview(vm, previewH, onEmptyClick = pickVideo)
                 StatusLine(vm)
 
                 if (clip == null) {
-                    Empty(onPick = pickVideo)
+                    Empty(onPickVideo = pickVideo, onPickPhoto = pickPhoto)
                 } else {
                     PrimaryTabRow(
                         selectedTabIndex = tab,
                         containerColor = Color.Transparent,
                     ) {
-                        listOf("Стиль", "Видео", "Экспорт").forEachIndexed { i, t ->
+                        (if (vm.isPhoto) listOf("Стиль", "Фото", "Экспорт") else listOf("Стиль", "Видео", "Экспорт")).forEachIndexed { i, t ->
                             Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) })
                         }
                     }
@@ -175,9 +185,10 @@ fun Root(vm: MainViewModel = viewModel()) {
                     ) {
                         when (tab) {
                             0 -> StyleTab(vm)
-                            1 -> VideoTab(vm)
+                            1 -> if (vm.isPhoto) PhotoTab(vm) else VideoTab(vm)
                             else -> ExportTab(
                                 clip = clip,
+                                isPhoto = vm.isPhoto,
                                 res = exportRes,
                                 onRes = { exportRes = it },
                                 audio = withAudio,
@@ -194,7 +205,7 @@ fun Root(vm: MainViewModel = viewModel()) {
 // ------------------------------------------------------------------ шапка и превью
 
 @Composable
-private fun Header(hasVideo: Boolean, busy: Boolean, onPick: () -> Unit) {
+private fun Header(hasVideo: Boolean, isPhoto: Boolean, busy: Boolean, onPick: () -> Unit) {
     val cursor by rememberInfiniteTransition(label = "cursor").animateFloat(
         initialValue = 1f,
         targetValue = 0f,
@@ -221,7 +232,7 @@ private fun Header(hasVideo: Boolean, busy: Boolean, onPick: () -> Unit) {
             )
         }
         if (hasVideo) {
-            TextButton(onClick = onPick, enabled = !busy) { Text("Другое видео") }
+            TextButton(onClick = onPick, enabled = !busy) { Text(if (isPhoto) "Другое фото" else "Другое видео") }
         }
     }
 }
@@ -276,6 +287,11 @@ private fun StatusLine(vm: MainViewModel) {
     val c = vm.clip
     val text = if (c == null) {
         "демо"
+    } else if (vm.isPhoto) {
+        buildString {
+            append("${c.cols}×${c.rows} · фото")
+            vm.scanSeconds?.let { append(" · обработка %.1f с".format(it)) }
+        }
     } else {
         val dur = c.frameCount / c.fps
         buildString {
@@ -322,20 +338,23 @@ private fun AsciiView(clip: AsciiClip, style: RenderSettings, modifier: Modifier
 }
 
 @Composable
-private fun Empty(onPick: () -> Unit) {
+private fun Empty(onPickVideo: () -> Unit, onPickPhoto: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            "Видео превращается в символы. Результат можно поставить на обои или сохранить в MP4.",
+            "Преврати видео или фото в ASCII. Настрой стиль, поставь на обои или сохрани результат.",
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
-        Button(onClick = onPick, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+        Button(onClick = onPickVideo, modifier = Modifier.fillMaxWidth().height(56.dp)) {
             Text("Выбрать видео")
+        }
+        OutlinedButton(onClick = onPickPhoto, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+            Text("Выбрать фото")
         }
     }
 }
@@ -392,30 +411,53 @@ private fun VideoTab(vm: MainViewModel) {
 }
 
 @Composable
+private fun PhotoTab(vm: MainViewModel) {
+    val p = vm.params
+    Group("Сетка") {
+        LabeledSlider("Детализация", "${p.cols} столбцов", p.cols.toFloat(), 40f..140f, steps = 9) {
+            vm.updateParams(p.copy(cols = ((it / 10f).roundToInt() * 10)))
+        }
+    }
+    Group("Формат кадра") {
+        ChipRow(AspectMode.values().map { it.label }, p.aspect.ordinal) {
+            vm.updateParams(p.copy(aspect = AspectMode.values()[it]))
+        }
+    }
+    Text(
+        "Фото обрабатывается один раз. Частота кадров и длительность здесь не нужны.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
 private fun ExportTab(
     clip: AsciiClip,
+    isPhoto: Boolean,
     res: Int,
     onRes: (Int) -> Unit,
     audio: Boolean,
     onAudio: (Boolean) -> Unit,
 ) {
     val (w, h) = Mp4Exporter.outputSize(clip.aspect, if (res == 0) 720 else 1080)
-    Group("Разрешение") {
-        ChipRow(listOf("720p", "1080p"), res, onRes)
+    Group(if (isPhoto) "Размер изображения" else "Разрешение") {
+        ChipRow(if (isPhoto) listOf("1080p", "1440p") else listOf("720p", "1080p"), res, onRes)
         Text(
-            "$w×$h · ${clip.fps.roundToInt()} fps · H.264",
+            if (isPhoto) "$w×$h · PNG" else "$w×$h · ${clip.fps.roundToInt()} fps · H.264",
             fontFamily = Mono,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-    Group("Звук") {
-        SwitchRow("Взять звук из оригинала", audio, onAudio)
-        Text(
-            "Копируется без перекодирования, если дорожка AAC.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    if (!isPhoto) {
+        Group("Звук") {
+            SwitchRow("Взять звук из оригинала", audio, onAudio)
+            Text(
+                "Копируется без перекодирования, если дорожка AAC.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
     Text(
         "Файл появится в галерее, папка ASCII Wall.",
@@ -427,7 +469,7 @@ private fun ExportTab(
 // ------------------------------------------------------------------ нижняя панель
 
 @Composable
-private fun ActionBar(vm: MainViewModel, onWallpaper: () -> Unit, onExport: () -> Unit) {
+private fun ActionBar(vm: MainViewModel, isPhoto: Boolean, onWallpaper: () -> Unit, onExport: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.navigationBarsPadding().padding(16.dp)) {
             val ep = vm.exportProgress
@@ -439,7 +481,7 @@ private fun ActionBar(vm: MainViewModel, onWallpaper: () -> Unit, onExport: () -
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            "кодирую MP4  ${(ep * 100).roundToInt()}%",
+                            if (isPhoto) "сохраняю PNG  ${(ep * 100).roundToInt()}%" else "кодирую MP4  ${(ep * 100).roundToInt()}%",
                             fontFamily = Mono,
                             style = MaterialTheme.typography.labelMedium,
                         )
@@ -458,7 +500,7 @@ private fun ActionBar(vm: MainViewModel, onWallpaper: () -> Unit, onExport: () -
                         onClick = onExport,
                         enabled = !vm.busy,
                         modifier = Modifier.weight(1f).height(52.dp),
-                    ) { Text("В MP4") }
+                    ) { Text(if (isPhoto) "В PNG" else "В MP4") }
                 }
             }
         }
