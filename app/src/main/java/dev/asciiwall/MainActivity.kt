@@ -270,7 +270,12 @@ private fun Header(
 @Composable
 private fun Preview(vm: MainViewModel, height: androidx.compose.ui.unit.Dp, previewFps: Int, onEmptyClick: () -> Unit) {
     val clip = vm.clip
-    val shown = remember(clip) { clip?.preview(64) ?: vm.demo }
+    val shown = remember(clip) {
+        clip?.let { source ->
+            // Сохраняем изменение детализации в предпросмотре, но рисуем половину исходной сетки.
+            source.preview((source.cols / 2).coerceAtLeast(20))
+        } ?: vm.demo
+    }
     val ratio = shown.aspect
     BoxWithConstraints(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
         val availW = maxWidth - 32.dp
