@@ -461,7 +461,11 @@ private fun StyleTab(vm: MainViewModel, isPhoto: Boolean) {
             ChipRow(Looks.charsetNames, s.charset) { vm.updateStyle(s.copy(charset = it)) }
         }
     }
-    Group("Цвет  ·  ${if (s.palette == Looks.PALETTE_ORIGINAL) if (isPhoto) "Цвет фото" else "Цвет видео" else Looks.paletteNames[s.palette]}") {
+    Group(if (s.palette == Looks.PALETTE_ORIGINAL) {
+        if (isPhoto) "Цвет фото" else "Цвет видео"
+    } else {
+        "Цвет · ${Looks.paletteNames[s.palette]}"
+    }) {
         PaletteRow(s.palette) { vm.updateStyle(s.copy(palette = it)) }
     }
     Group("Тон") {
