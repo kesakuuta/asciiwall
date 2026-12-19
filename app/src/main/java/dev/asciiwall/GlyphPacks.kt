@@ -38,7 +38,7 @@ object GlyphPacks {
         var end = iterator.next()
         while (end != BreakIterator.DONE) {
             val glyph = value.substring(start, end)
-            if (glyph != "\\n" && glyph != "\\r" && glyph != "\\t") result.add(glyph)
+            if (glyph != "\n" && glyph != "\r" && glyph != "\t") result.add(glyph)
             start = end
             end = iterator.next()
         }
