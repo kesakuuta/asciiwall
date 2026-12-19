@@ -472,7 +472,6 @@ private fun StyleTab(vm: MainViewModel) {
         if (s.customGlyphs.isNotEmpty()) {
             TextButton(
                 onClick = { vm.updateStyle(s.copy(customGlyphs = "")) },
-                modifier = Modifier.align(Alignment.End),
             ) {
                 Text("сбросить")
             }
