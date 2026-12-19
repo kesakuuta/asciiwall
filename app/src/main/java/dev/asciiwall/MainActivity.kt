@@ -206,7 +206,7 @@ fun Root(vm: MainViewModel = viewModel()) {
                         verticalArrangement = Arrangement.spacedBy(20.dp),
                     ) {
                         when (tab) {
-                            0 -> StyleTab(vm)
+                            0 -> StyleTab(vm, vm.isPhoto)
                             1 -> if (vm.isPhoto) PhotoTab(vm) else VideoTab(vm)
                             else -> ExportTab(
                                 clip = clip,
@@ -270,11 +270,8 @@ private fun Header(
 @Composable
 private fun Preview(vm: MainViewModel, height: androidx.compose.ui.unit.Dp, previewFps: Int, onEmptyClick: () -> Unit) {
     val clip = vm.clip
-    val shown = remember(clip) {
-        clip?.let { source ->
-            // Сохраняем изменение детализации в предпросмотре, но рисуем половину исходной сетки.
-            source.preview((source.cols / 2).coerceAtLeast(20))
-        } ?: vm.demo
+    val shown = remember(clip, vm.params.cols) {
+        clip?.preview(vm.params.cols.coerceAtMost(96)) ?: vm.demo
     }
     val ratio = shown.aspect
     BoxWithConstraints(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
@@ -351,7 +348,7 @@ private fun AsciiView(clip: AsciiClip, style: RenderSettings, modifier: Modifier
     val ctx = LocalContext.current
     val renderer = remember(clip, size, style.glyphPackId, GlyphPacks.cellAspect(style)) {
         if (size.width > 0 && size.height > 0) {
-            val pack = GlyphPacks.get(style.glyphPackId)
+            val pack = GlyphPacks.get(GlyphPacks.primaryId(style))
             AsciiRenderer(clip, style, size.width, size.height, pack, GlyphPacks.typeface(ctx, pack.id))
         } else null
     }
@@ -404,7 +401,7 @@ private fun Empty(onPickVideo: () -> Unit, onPickPhoto: () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StyleTab(vm: MainViewModel) {
+private fun StyleTab(vm: MainViewModel, isPhoto: Boolean) {
     val s = vm.style
     Group("Пресеты") {
         ChipRow(Looks.presetNames, vm.selectedPreset) { vm.applyPreset(it) }
@@ -420,6 +417,7 @@ private fun StyleTab(vm: MainViewModel) {
         }
     }
     Group("Язык символов") {
+        val selected = GlyphPacks.selectedIds(s).toSet()
         GlyphPacks.all.forEach { pack ->
             val installed = pack.id in vm.installedGlyphPacks
             val progress = vm.glyphPackProgress[pack.id]
@@ -429,21 +427,17 @@ private fun StyleTab(vm: MainViewModel) {
                     Text(pack.name, style = MaterialTheme.typography.titleSmall)
                     Text(pack.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (downloading) {
-                        if (progress != null) {
-                            LinearProgressIndicator(
-                                progress = { progress },
-                                modifier = Modifier.fillMaxWidth().padding(top = 5.dp),
-                            )
-                        } else {
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 5.dp))
-                        }
+                        if (progress != null) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(top = 5.dp))
+                        else LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 5.dp))
                     }
                 }
                 if (installed) {
                     androidx.compose.material3.Checkbox(
-                        checked = s.glyphPackId == pack.id,
+                        checked = pack.id in selected,
                         onCheckedChange = { checked ->
-                            vm.updateStyle(s.copy(glyphPackId = if (checked) pack.id else "english"))
+                            val ids = selected.toMutableSet()
+                            if (checked) ids.add(pack.id) else ids.remove(pack.id)
+                            vm.updateStyle(s.copy(glyphPackId = ids.ifEmpty { setOf("english") }.joinToString(",")))
                         },
                     )
                 } else {
@@ -451,51 +445,23 @@ private fun StyleTab(vm: MainViewModel) {
                         Text(if (downloading) "загрузка" else "загрузить")
                     }
                 }
-                if (installed && pack.id != "english" && s.glyphPackId != pack.id) {
+                if (installed && pack.id != "english" && pack.id in selected) {
                     TextButton(onClick = { vm.removeGlyphPack(pack.id) }) { Text("удалить") }
                 }
             }
         }
         Text(
-            "языковые наборы используют собственную шкалу символов и ширину ячейки. шрифт хранится локально после загрузки.",
+            "можно включить несколько наборов одновременно. их символы объединяются в одной шкале.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-    Group("Дополнительные символы") {
-        val selectedGlyphs = remember(s.customGlyphs) {
-            GlyphPacks.splitGraphemes(s.customGlyphs).toSet()
-        }
-        GlyphPacks.splitGraphemes(GlyphPacks.SYMBOL_GLYPHS).forEach { glyph ->
-            Row(
-                Modifier.fillMaxWidth().clickable {
-                    vm.updateStyle(s.copy(customGlyphs = GlyphPacks.toggleGlyph(s.customGlyphs, glyph)))
-                }.padding(vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                androidx.compose.material3.Checkbox(
-                    checked = glyph in selectedGlyphs,
-                    onCheckedChange = {
-                        vm.updateStyle(s.copy(customGlyphs = GlyphPacks.toggleGlyph(s.customGlyphs, glyph)))
-                    },
-                )
-                Text(glyph, style = MaterialTheme.typography.titleMedium)
-            }
-        }
-        if (s.customGlyphs.isNotEmpty()) {
-            TextButton(
-                onClick = { vm.updateStyle(s.copy(customGlyphs = "")) },
-            ) {
-                Text("сбросить")
-            }
-        }
-    }
-    if (s.glyphPackId == "english" && s.customGlyphs.isEmpty()) {
+    if (GlyphPacks.selectedIds(s).contains("english")) {
         Group("Стандартный набор") {
             ChipRow(Looks.charsetNames, s.charset) { vm.updateStyle(s.copy(charset = it)) }
         }
     }
-    Group("Цвет  ·  ${Looks.paletteNames[s.palette]}") {
+    Group("Цвет  ·  ${if (s.palette == Looks.PALETTE_ORIGINAL) if (isPhoto) "Цвет фото" else "Цвет видео" else Looks.paletteNames[s.palette]}") {
         PaletteRow(s.palette) { vm.updateStyle(s.copy(palette = it)) }
     }
     Group("Тон") {
@@ -757,7 +723,7 @@ private fun PaletteRow(selected: Int, onSelect: (Int) -> Unit) {
                     .clip(CircleShape)
                     .border(2.dp, ring, CircleShape)
                     .clickable { onSelect(i) }
-                    .semantics { contentDescription = Looks.paletteNames[i] },
+                    .semantics { contentDescription = if (i == Looks.PALETTE_ORIGINAL) "Цвет исходника" else Looks.paletteNames[i] },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(Modifier.size(34.dp).clip(CircleShape).background(fill))
