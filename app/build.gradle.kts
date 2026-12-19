@@ -38,20 +38,13 @@ tasks.register("buildRustAndroid") {
     val nativeDir = rootProject.file("native")
     val outputDir = layout.projectDirectory.dir("src/main/jniLibs").asFile
     doLast {
-        val pathEntries = (System.getenv("PATH") ?: "").split(File.pathSeparator)
-        val cargoNdk = pathEntries
-            .map { File(it, if (System.getProperty("os.name").startsWith("Windows")) "cargo-ndk.exe" else "cargo-ndk") }
-            .firstOrNull { it.isFile }
-        if (cargoNdk == null) {
-            logger.warn("cargo-ndk not found; building with the Kotlin fallback (Rust acceleration disabled).")
-            return@doLast
-        }
+        val cargo = System.getenv("CARGO") ?: "cargo"
         exec {
             workingDir = nativeDir
             commandLine(
-                cargoNdk.absolutePath,
-                "-o", outputDir.absolutePath,
+                cargo, "ndk",
                 *rustTargets.flatMap { listOf("-t", it) }.toTypedArray(),
+                "-o", outputDir.absolutePath,
                 "build", "--release",
             )
         }
