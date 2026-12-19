@@ -34,7 +34,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var clip by mutableStateOf<AsciiClip?>(null)
         private set
-    var params by mutableStateOf(BuildParams(cellAspect = GlyphPacks.get(initialStyle.glyphPackId).cellAspect))
+    var renderedParams by mutableStateOf<BuildParams?>(null)
+        private set
+    var params by mutableStateOf(BuildParams(cellAspect = GlyphPacks.cellAspect(initialStyle)))
         private set
     var style by mutableStateOf(initialStyle)
         private set
@@ -60,15 +62,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var debounceJob: Job? = null
 
     val busy: Boolean get() = scanProgress != null || exportProgress != null
+    val needsRender: Boolean get() = !isPhoto && uri != null && renderedParams != params
 
     fun updateStyle(s: RenderSettings) {
-        val packChanged = s.glyphPackId != style.glyphPackId
         style = s
         selectedPreset = -1
         prefs.edit().putString(PREF_STYLE, s.toJson()).apply()
-        if (packChanged) {
-            val pack = GlyphPacks.get(s.glyphPackId)
-            updateParams(params.copy(cellAspect = pack.cellAspect))
+        val nextAspect = GlyphPacks.cellAspect(s)
+        if (nextAspect != params.cellAspect) {
+            updateParams(params.copy(cellAspect = nextAspect))
         }
     }
 
@@ -149,19 +151,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Параметры сканирования: после паузы 600 мс видео пересканируется само. */
+    /** Меняет параметры. Видео пересчитывается только по явному нажатию «Рендер заново». */
     fun updateParams(p: BuildParams) {
         params = p
-        if (uri == null) return
+        if (uri == null || !isPhoto) return
         debounceJob?.cancel()
         debounceJob = viewModelScope.launch {
-            delay(600)
-            if (isPhoto) scanPhoto() else scan()
+            delay(350)
+            scanPhoto()
         }
+    }
+
+    fun renderAgain() {
+        if (uri == null || isPhoto || busy) return
+        debounceJob?.cancel()
+        scan()
     }
 
     fun pick(u: Uri) {
         uri = u
+        renderedParams = null
         isPhoto = false
         debounceJob?.cancel()
         scan()
@@ -169,6 +178,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun pickPhoto(u: Uri) {
         uri = u
+        renderedParams = null
         isPhoto = true
         debounceJob?.cancel()
         scanPhoto()
@@ -184,6 +194,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val started = System.nanoTime()
             try {
                 clip = PhotoBuilder.build(ctx, u, p) { if (token == scanToken) scanProgress = it }
+                renderedParams = p
                 scanSeconds = (System.nanoTime() - started) / 1e9f
             } catch (e: CancellationException) {
                 throw e
@@ -206,6 +217,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val r = ClipBuilder.build(ctx, u, p) { if (token == scanToken) scanProgress = it }
                 clip = r.clip
+                renderedParams = p
                 scanSeconds = (System.nanoTime() - started) / 1e9f
                 if (r.note != null) message = r.note
             } catch (e: CancellationException) {
