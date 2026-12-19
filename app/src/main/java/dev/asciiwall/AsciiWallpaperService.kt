@@ -41,6 +41,7 @@ class AsciiWallpaperService : WallpaperService() {
         private var renderWidth = 0
         private var renderHeight = 0
         private var frame = 0
+        private var playbackStartNs = 0L
         private var nextFrameAtNs = 0L
 
         private val tick = object : Runnable {
@@ -125,6 +126,7 @@ class AsciiWallpaperService : WallpaperService() {
         private fun restartLoop() {
             renderHandler.removeCallbacks(tick)
             nextFrameAtNs = 0L
+            playbackStartNs = SystemClock.elapsedRealtimeNanos()
             if (visible && surfaceReady) renderHandler.post(tick)
         }
 
@@ -188,6 +190,11 @@ class AsciiWallpaperService : WallpaperService() {
             val c = clip ?: return
             if (c.frameCount <= 0 || renderWidth <= 0 || renderHeight <= 0) return
 
+            // Derive the frame from elapsed time instead of incrementing by one.
+            // Slow frames are skipped rather than making the wallpaper drift behind real time.
+            val elapsedNs = (SystemClock.elapsedRealtimeNanos() - playbackStartNs).coerceAtLeast(0L)
+            frame = ((elapsedNs.toDouble() * c.fps / 1_000_000_000.0).toLong() % c.frameCount).toInt()
+
             var canvas: Canvas? = null
             try {
                 canvas = surfaceHolder.lockCanvas() ?: return
@@ -198,7 +205,6 @@ class AsciiWallpaperService : WallpaperService() {
                 )
                 r.draw(canvas, frame)
                 canvas.restoreToCount(save)
-                frame = (frame + 1) % c.frameCount
             } catch (t: Throwable) {
                 Log.e(TAG, "Wallpaper frame rendering failed", t)
             } finally {
@@ -215,7 +221,7 @@ class AsciiWallpaperService : WallpaperService() {
 
     companion object {
         private const val TAG = "AsciiWallpaper"
-        private const val MAX_RENDER_SHORT_SIDE = 720
+        private const val MAX_RENDER_SHORT_SIDE = 540
         private const val MAX_WALLPAPER_FPS = 120
     }
 }
