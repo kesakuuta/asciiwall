@@ -24,11 +24,7 @@ data class GlyphPack(
 }
 
 object GlyphPacks {
-    const val EMOJI_GLYPHS = "😀😃😄😁😆😎🤖👾🔥✨🌙⭐💀❤️💜💚💙🌸🍀⚡🎵🎮"
     const val SYMBOL_GLYPHS = "░▒▓█◆◇○●△▲※〒⌘⌥⌖✦✧✶✳︎∞≋≠≈∑∆"
-    const val CYRILLIC_GLYPHS = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя"
-    const val GREEK_GLYPHS = "αβγδεζηθικλμνξοπρστυφχψω"
-    const val ARABIC_GLYPHS = "ابتثجحخدذرزسشصضطظعغفقكلمنهوي"
 
     fun splitGraphemes(value: String): List<String> {
         val iterator = BreakIterator.getCharacterInstance(Locale.ROOT)
