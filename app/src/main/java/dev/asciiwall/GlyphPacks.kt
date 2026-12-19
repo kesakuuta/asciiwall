@@ -52,30 +52,25 @@ object GlyphPacks {
         return selected.take(500).joinToString("")
     }
 
+    fun selectedIds(settings: RenderSettings): List<String> =
+        settings.glyphPackId.split(',').map { it.trim() }
+            .filter { id -> all.any { it.id == id } }.distinct()
+            .ifEmpty { listOf("english") }
+
+    fun primaryId(settings: RenderSettings): String =
+        selectedIds(settings).firstOrNull { it != "english" && it != "symbols" } ?: "english"
+
     fun glyphsFor(settings: RenderSettings): List<String> {
-        val custom = splitGraphemes(settings.customGlyphs)
-            .filter { it.isNotEmpty() }
-            .distinct()
-        if (custom.isNotEmpty()) {
-            return if (custom.first() == " " || custom.first() == "　") custom else listOf(" ") + custom
-        }
-        val pack = get(settings.glyphPackId)
-        return if (pack.id == "english") {
-            splitGraphemes(Looks.ramps[settings.charset.coerceIn(0, Looks.ramps.lastIndex)])
-        } else {
-            pack.glyphs
-        }
+        val combined = selectedIds(settings).flatMap { id ->
+            if (id == "english") splitGraphemes(Looks.ramps[settings.charset.coerceIn(0, Looks.ramps.lastIndex)])
+            else get(id).glyphs
+        }.distinct()
+        return if (combined.firstOrNull() == " " || combined.firstOrNull() == "　") combined
+        else listOf(" ") + combined
     }
 
-    fun cellAspect(settings: RenderSettings): Float {
-        if (settings.customGlyphs.isNotEmpty()) {
-            val hasWideGlyph = splitGraphemes(settings.customGlyphs).any { glyph ->
-                glyph.codePoints().anyMatch { it > 0x2FFF }
-            }
-            if (hasWideGlyph) return 1f
-        }
-        return get(settings.glyphPackId).cellAspect
-    }
+    fun cellAspect(settings: RenderSettings): Float =
+        if (selectedIds(settings).any { it == "japanese" || it == "chinese-simplified" }) 1f else CELL_ASPECT
 
     val all = listOf(
         GlyphPack(
@@ -84,6 +79,13 @@ object GlyphPacks {
             detail = "ASCII · встроенный набор",
             cellAspect = CELL_ASPECT,
             glyphs = emptyList(),
+        ),
+        GlyphPack(
+            id = "symbols",
+            name = "Пунктуация и знаки",
+            detail = "() [] {} <> : ; и остальные ASCII-символы",
+            cellAspect = CELL_ASPECT,
+            glyphs = splitGraphemes(SYMBOL_GLYPHS),
         ),
         GlyphPack(
             id = "japanese",
@@ -103,7 +105,8 @@ object GlyphPacks {
         ),
     )
 
-    fun get(id: String): GlyphPack = all.firstOrNull { it.id == id } ?: all.first()
+    fun get(id: String): GlyphPack =
+        all.firstOrNull { it.id == id || it.id == id.substringBefore(',') } ?: all.first()
 
     fun fontFile(context: Context, id: String): File =
         File(File(context.filesDir, "glyph-packs/$id"), "font.ttf")
