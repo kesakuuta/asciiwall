@@ -18,6 +18,7 @@ const val CELL_ASPECT = 0.55f
 const val PREFS_NAME = "ascii_wall"
 const val PREF_STYLE = "style"
 const val PREF_WALL_STYLE = "wall_style"
+const val PREF_CUSTOM_PRESETS = "custom_presets"
 const val WALLPAPER_FILE = "wallpaper.asc"
 
 enum class AspectMode(val label: String) {
