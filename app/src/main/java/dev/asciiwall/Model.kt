@@ -158,6 +158,46 @@ class AsciiClip(
     val frameCount: Int get() = frames.size
     val durationUs: Long get() = (frameCount * 1_000_000.0 / fps).toLong()
 
+    /**
+     * Лёгкая версия клипа только для экрана предпросмотра.
+     * Кадры уменьшаются лениво и кэшируется только последний, поэтому не дублируем
+     * гигабайты видеобуфера в памяти. Экспорт и обои используют исходный клип.
+     */
+    fun preview(maxCols: Int = 64): AsciiClip {
+        val targetCols = minOf(cols, maxCols.coerceAtLeast(16))
+        if (targetCols == cols) return this
+        val targetRows = (rows * targetCols.toFloat() / cols).toInt().coerceAtLeast(1)
+        val targetCells = targetCols * targetRows
+        val sourceCells = cells
+        val reducedFrames = object : AbstractList<ByteArray>() {
+            private var cachedIndex = -1
+            private var cachedFrame: ByteArray? = null
+
+            override val size: Int get() = frames.size
+
+            override fun get(index: Int): ByteArray {
+                if (index !in indices) throw IndexOutOfBoundsException(index)
+                if (cachedIndex == index) return cachedFrame!!
+                val source = frames[index]
+                val result = ByteArray(targetCells * 4)
+                for (y in 0 until targetRows) {
+                    val sourceY = (((y + 0.5f) * rows) / targetRows).toInt().coerceIn(0, rows - 1)
+                    for (x in 0 until targetCols) {
+                        val sourceX = (((x + 0.5f) * cols) / targetCols).toInt().coerceIn(0, cols - 1)
+                        val srcIndex = sourceY * cols + sourceX
+                        val dstIndex = y * targetCols + x
+                        result[dstIndex] = source[srcIndex]
+                        System.arraycopy(source, sourceCells + srcIndex * 3, result, targetCells + dstIndex * 3, 3)
+                    }
+                }
+                cachedIndex = index
+                cachedFrame = result
+                return result
+            }
+        }
+        return AsciiClip(targetCols, targetRows, fps, aspect, reducedFrames)
+    }
+
     fun save(file: File) {
         val tmp = File(file.path + ".tmp")
         val gz = object : GZIPOutputStream(FileOutputStream(tmp), 1 shl 16) {
