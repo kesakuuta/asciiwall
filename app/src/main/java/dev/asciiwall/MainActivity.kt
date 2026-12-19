@@ -406,8 +406,8 @@ private fun StyleTab(vm: MainViewModel) {
                 } else if (installed) {
                     TextButton(onClick = { vm.updateStyle(s.copy(glyphPackId = pack.id)) }) { Text("выбрать") }
                 } else {
-                    TextButton(onClick = { vm.downloadGlyphPack(pack.id) }, enabled = progress == null) {
-                        Text(if (progress == null) "загрузить" else "загрузка")
+                    TextButton(onClick = { vm.downloadGlyphPack(pack.id) }, enabled = !downloading) {
+                        Text(if (downloading) "загрузка" else "загрузить")
                     }
                 }
                 if (installed && pack.id != "english" && s.glyphPackId != pack.id) {
