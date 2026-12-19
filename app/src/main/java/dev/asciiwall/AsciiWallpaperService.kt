@@ -90,7 +90,9 @@ class AsciiWallpaperService : WallpaperService() {
             }
             renderWidth = max(1, (width * scale).toInt())
             renderHeight = max(1, (height * scale).toInt())
-            renderer = AsciiRenderer(c, style(), renderWidth, renderHeight)
+            val currentStyle = style()
+            val glyphPack = GlyphPacks.get(currentStyle.glyphPackId)
+            renderer = AsciiRenderer(c, currentStyle, renderWidth, renderHeight, glyphPack, GlyphPacks.typeface(this@AsciiWallpaperService, glyphPack.id))
             frame = 0
         }
 
@@ -98,7 +100,12 @@ class AsciiWallpaperService : WallpaperService() {
             val file = File(filesDir, WALLPAPER_FILE)
             val stamp = if (file.exists()) file.lastModified() else -1L
             if (stamp == loadedStamp) {
-                renderer?.settings = style()
+                val currentStyle = style()
+                if (renderer?.settings?.glyphPackId != currentStyle.glyphPackId) {
+                    rebuildRenderer()
+                } else {
+                    renderer?.settings = currentStyle
+                }
                 return
             }
             if (loading) return
