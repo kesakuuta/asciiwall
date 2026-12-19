@@ -34,3 +34,12 @@ Gradle wrapper не нужен: workflow сам ставит Gradle 8.11.1 и JD
 - Звук копируется только если он AAC (почти всегда так для видео с телефона).
 - Экспорт идёт, пока приложение на экране; при сворачивании система может его прибить.
 - minSdk 29 (Android 10).
+
+## Credits and adapted ideas
+
+- The wallpaper engine lifecycle and background rendering approach were informed by
+  [uvazhaemiygit/ascii-live-wallpaper](https://github.com/uvazhaemiygit/ascii-live-wallpaper).
+- The 20-look preset collection is an Android-native adaptation inspired by
+  [xand0dev/ascii-render](https://github.com/xand0dev/ascii-render) (MIT).
+  Presets are mapped to the controls supported by this renderer; browser-only
+  export and editing features are not included.
