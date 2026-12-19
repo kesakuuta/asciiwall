@@ -63,7 +63,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -119,6 +119,7 @@ fun Root(vm: MainViewModel = viewModel()) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var exportRes by rememberSaveable { mutableIntStateOf(0) }
     var withAudio by rememberSaveable { mutableStateOf(true) }
+    var previewFps by rememberSaveable { mutableIntStateOf(15) }
     val clip = vm.clip
 
     val setWallpaper = {
@@ -160,7 +161,28 @@ fun Root(vm: MainViewModel = viewModel()) {
             val previewH = (maxHeight * 0.40f).coerceIn(220.dp, 400.dp)
             Column(Modifier.fillMaxSize()) {
                 Header(hasVideo = clip != null, isPhoto = vm.isPhoto, busy = vm.busy, onPick = pickCurrentType)
-                Preview(vm, previewH, onEmptyClick = pickVideo)
+                Preview(vm, previewH, previewFps, onEmptyClick = pickVideo)
+                if (clip != null && !vm.isPhoto) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("предпросмотр", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        FilterChip(
+                            selected = previewFps == 15,
+                            onClick = { previewFps = 15 },
+                            label = { Text("15 fps") },
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                        FilterChip(
+                            selected = previewFps == 30,
+                            onClick = { previewFps = 30 },
+                            label = { Text("30 fps") },
+                            modifier = Modifier.padding(start = 6.dp),
+                        )
+                    }
+                }
                 StatusLine(vm)
 
                 if (clip == null) {
@@ -237,7 +259,7 @@ private fun Header(hasVideo: Boolean, isPhoto: Boolean, busy: Boolean, onPick: (
 }
 
 @Composable
-private fun Preview(vm: MainViewModel, height: androidx.compose.ui.unit.Dp, onEmptyClick: () -> Unit) {
+private fun Preview(vm: MainViewModel, height: androidx.compose.ui.unit.Dp, previewFps: Int, onEmptyClick: () -> Unit) {
     val clip = vm.clip
     val shown = clip ?: vm.demo
     val ratio = shown.aspect
@@ -254,7 +276,7 @@ private fun Preview(vm: MainViewModel, height: androidx.compose.ui.unit.Dp, onEm
                 .then(if (clip == null) Modifier.clickable(onClick = onEmptyClick) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
-            AsciiView(shown, vm.style, Modifier.fillMaxSize())
+            AsciiView(shown, vm.style, Modifier.fillMaxSize(), previewFps)
 
             val p = vm.scanProgress
             if (p != null) {
@@ -310,7 +332,7 @@ private fun StatusLine(vm: MainViewModel) {
 
 /** Рисует клип прямо на Canvas Compose (аппаратный, чёткий в любом размере), кадр берётся по времени. */
 @Composable
-private fun AsciiView(clip: AsciiClip, style: RenderSettings, modifier: Modifier) {
+private fun AsciiView(clip: AsciiClip, style: RenderSettings, modifier: Modifier, previewFps: Int) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     val ctx = LocalContext.current
     val renderer = remember(clip, size, style.glyphPackId) {
@@ -321,14 +343,15 @@ private fun AsciiView(clip: AsciiClip, style: RenderSettings, modifier: Modifier
     }
     var frame by remember(clip) { mutableIntStateOf(0) }
 
-    LaunchedEffect(clip) {
+    LaunchedEffect(clip, previewFps) {
         if (clip.frameCount <= 1) return@LaunchedEffect
-        val start = withFrameNanos { it }
+        val intervalMs = (1000L / previewFps.coerceIn(15, 30)).coerceAtLeast(1L)
+        val start = System.nanoTime()
         while (true) {
-            withFrameNanos { now ->
-                val f = (((now - start) / 1e9) * clip.fps).toInt() % clip.frameCount
-                if (f != frame) frame = f
-            }
+            delay(intervalMs)
+            val elapsed = System.nanoTime() - start
+            val f = ((elapsed / 1_000_000_000.0) * clip.fps).toInt() % clip.frameCount
+            if (f != frame) frame = f
         }
     }
 
