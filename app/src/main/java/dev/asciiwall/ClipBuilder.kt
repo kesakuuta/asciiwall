@@ -62,7 +62,7 @@ object ClipBuilder {
             AspectMode.WIDE -> 16f / 9f
         }
         val cols = p.cols
-        val rows = (cols / target * CELL_ASPECT).roundToInt().coerceAtLeast(8)
+        val rows = (cols / target * p.cellAspect).roundToInt().coerceAtLeast(8)
         val wanted = p.fps * p.seconds
         val byDuration = if (durationUs > 0) (durationUs / 1_000_000.0 * p.fps).toInt() else wanted
         var total = min(wanted, byDuration).coerceAtLeast(1)
