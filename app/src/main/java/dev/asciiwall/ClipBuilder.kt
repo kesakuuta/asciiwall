@@ -16,6 +16,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 object ClipBuilder {
+    private const val MAX_CLIP_MEMORY_BYTES = 64L * 1024L * 1024L
 
     /** Видео -> последовательность ASCII-кадров (яркость + цвет на ячейку). */
     suspend fun build(
@@ -47,6 +48,11 @@ object ClipBuilder {
             val cols = p.cols
             val rows = (cols / target * CELL_ASPECT).roundToInt().coerceAtLeast(8)
             val total = min((durMs / 1000f * p.fps).toInt(), p.fps * p.seconds).coerceAtLeast(1)
+            val bytesPerFrame = cols.toLong() * rows * 4L
+            val estimatedBytes = bytesPerFrame * total
+            require(estimatedBytes <= MAX_CLIP_MEMORY_BYTES) {
+                "слишком большой клип для памяти. уменьши длительность или детализацию"
+            }
 
             // Запрашиваем кадр с запасом (2x к сетке), чтобы потом усреднить.
             val reqW: Int
