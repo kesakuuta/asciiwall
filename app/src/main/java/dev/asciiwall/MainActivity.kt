@@ -336,7 +336,7 @@ private fun StatusLine(vm: MainViewModel) {
 private fun AsciiView(clip: AsciiClip, style: RenderSettings, modifier: Modifier, previewFps: Int) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     val ctx = LocalContext.current
-    val renderer = remember(clip, size, style.glyphPackId) {
+    val renderer = remember(clip, size, style.glyphPackId, style.customGlyphs) {
         if (size.width > 0 && size.height > 0) {
             val pack = GlyphPacks.get(style.glyphPackId)
             AsciiRenderer(clip, style, size.width, size.height, pack, GlyphPacks.typeface(ctx, pack.id))
