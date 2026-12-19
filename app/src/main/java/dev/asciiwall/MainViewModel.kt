@@ -35,6 +35,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var style by mutableStateOf(RenderSettings.fromJson(prefs.getString(PREF_STYLE, null)))
         private set
+    var installedGlyphPacks by mutableStateOf(GlyphPacks.all.filter { GlyphPacks.isInstalled(ctx, it.id) }.map { it.id }.toSet())
+        private set
+    var glyphPackProgress by mutableStateOf<Map<String, Float?>>(emptyMap())
+        private set
     var selectedPreset by mutableIntStateOf(-1)
         private set
     var savedPresets by mutableStateOf(loadSavedPresets())
@@ -55,15 +59,47 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val busy: Boolean get() = scanProgress != null || exportProgress != null
 
     fun updateStyle(s: RenderSettings) {
+        val packChanged = s.glyphPackId != style.glyphPackId
         style = s
         selectedPreset = -1
         prefs.edit().putString(PREF_STYLE, s.toJson()).apply()
+        if (packChanged) {
+            val pack = GlyphPacks.get(s.glyphPackId)
+            updateParams(params.copy(cellAspect = pack.cellAspect))
+        }
     }
 
     fun applyPreset(index: Int) {
         style = Looks.preset(index, style)
         selectedPreset = index
         prefs.edit().putString(PREF_STYLE, style.toJson()).apply()
+    }
+
+
+    fun downloadGlyphPack(id: String) {
+        if (id == "english" || glyphPackProgress.containsKey(id)) return
+        glyphPackProgress = glyphPackProgress + (id to 0f)
+        viewModelScope.launch {
+            try {
+                GlyphPacks.download(ctx, id) { progress ->
+                    glyphPackProgress = glyphPackProgress + (id to progress)
+                }
+                installedGlyphPacks = installedGlyphPacks + id
+                message = "${GlyphPacks.get(id).name}: набор загружен"
+            } catch (e: Throwable) {
+                message = "Не удалось загрузить набор: ${e.message}"
+            } finally {
+                glyphPackProgress = glyphPackProgress - id
+            }
+        }
+    }
+
+    fun removeGlyphPack(id: String) {
+        if (id == "english") return
+        if (style.glyphPackId == id) updateStyle(style.copy(glyphPackId = "english"))
+        GlyphPacks.delete(ctx, id)
+        installedGlyphPacks = installedGlyphPacks - id
+        message = "Набор удалён"
     }
 
     fun randomizeStyle() {
