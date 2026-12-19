@@ -11,9 +11,8 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Renders an ASCII clip. Fixed-colour palettes are drawn one text run per row
- * instead of one Canvas.drawText call per cell. This cuts thousands of JNI /
- * Canvas calls per frame while preserving the glyph-based luminance detail.
+ * Android owns text rasterization and surfaces; Rust calculates glyph selection
+ * for fixed-colour palettes. The original-colour path still needs per-cell paint.
  */
 class AsciiRenderer(
     private val clip: AsciiClip,
@@ -33,6 +32,7 @@ class AsciiRenderer(
     private val offY: Float
     private val baseline: Float
 
+    private var rampText = " "
     private var ramp: CharArray = charArrayOf(' ')
     private val rowChars = CharArray(clip.cols)
     private var paletteColor = 0xFFE8EAE6.toInt()
@@ -68,7 +68,8 @@ class AsciiRenderer(
 
     private fun applySettings() {
         val s = settings
-        ramp = Looks.ramps[s.charset.coerceIn(0, Looks.ramps.lastIndex)].toCharArray()
+        rampText = Looks.ramps[s.charset.coerceIn(0, Looks.ramps.lastIndex)]
+        ramp = rampText.toCharArray()
         paletteColor = Looks.paletteColors[s.palette.coerceIn(0, Looks.paletteColors.lastIndex)]
     }
 
@@ -118,33 +119,22 @@ class AsciiRenderer(
         val cols = clip.cols
         val rows = clip.rows
         val cells = clip.cells
-        val rampSize = ramp.size
         val original = s.palette == Looks.PALETTE_ORIGINAL
-        val spaceFirst = ramp[0] == ' '
+        val spaceFirst = ramp.isNotEmpty() && ramp[0] == ' '
 
         if (!original) {
-            // Glyph density carries luminance. A single solid palette colour
-            // lets Android draw an entire monospace row in one Canvas call.
             paint.color = paletteColor
+            val mapped = RustCore.mapGlyphs(f, rampText, s.contrast, s.brightness, s.invert)
             for (y in 0 until rows) {
                 val cy = offY + y * cellH + cellH / 2f
                 if (cy < -cellH || cy > outH + cellH) continue
-                for (x in 0 until cols) {
-                    val i = y * cols + x
-                    var l = (f[i].toInt() and 255) / 255f
-                    l = ((l - 0.5f) * s.contrast + 0.5f + s.brightness).coerceIn(0f, 1f)
-                    if (s.invert) l = 1f - l
-                    val k = (l * (rampSize - 1) + 0.5f).toInt()
-                    rowChars[x] = if (k == 0 && spaceFirst) ' ' else ramp[k]
-                }
+                mapped.copyInto(rowChars, 0, y * cols, (y + 1) * cols)
                 val centerX = offX + cols * cellW / 2f
                 c.drawText(rowChars, 0, cols, centerX, cy + baseline, paint)
             }
             return
         }
 
-        // Original-video colour needs per-cell RGB. Keep this slower path only
-        // for the palette where every character genuinely has a different tint.
         for (y in 0 until rows) {
             val cy = offY + y * cellH + cellH / 2f
             if (cy < -cellH || cy > outH + cellH) continue
@@ -154,7 +144,7 @@ class AsciiRenderer(
                 var l = (f[i].toInt() and 255) / 255f
                 l = ((l - 0.5f) * s.contrast + 0.5f + s.brightness).coerceIn(0f, 1f)
                 if (s.invert) l = 1f - l
-                val k = (l * (rampSize - 1) + 0.5f).toInt()
+                val k = (l * (ramp.size - 1) + 0.5f).toInt()
                 if (k == 0 && spaceFirst) continue
 
                 val r = f[cells + 3 * i].toInt() and 255
