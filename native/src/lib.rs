@@ -1,10 +1,9 @@
-use jni::objects::{JByteArray, JClass, JIntArray};
-use jni::sys::{jboolean, jbyteArray, jint, JNI_FALSE};
+use jni::objects::{JByteArray, JClass, JIntArray, JString};
+use jni::sys::{jboolean, jbyteArray, jcharArray, jint, JNI_FALSE};
 use jni::JNIEnv;
 
 /// Converts Android ARGB pixels into the clip's packed layout:
 /// [luma: cells][RGB: cells * 3].
-/// The Kotlin layer owns decoding and scaling; this hot per-pixel loop runs in Rust.
 #[no_mangle]
 pub extern "system" fn Java_dev_asciiwall_RustCore_nativeConvertArgbToFrame(
     mut env: JNIEnv,
@@ -21,7 +20,6 @@ pub extern "system" fn Java_dev_asciiwall_RustCore_nativeConvertArgbToFrame(
         if count == 0 || len < count {
             return None;
         }
-
         let mut argb = vec![0i32; count];
         env.get_int_array_region(&pixels, 0, &mut argb).ok()?;
 
@@ -36,15 +34,47 @@ pub extern "system" fn Java_dev_asciiwall_RustCore_nativeConvertArgbToFrame(
             frame[rgb + 1] = g;
             frame[rgb + 2] = b;
         }
-
-        let output = env.byte_array_from_slice(&frame).ok()?;
-        Some(output.into_raw())
+        Some(env.byte_array_from_slice(&frame).ok()?.into_raw())
     })();
-
     result.unwrap_or(std::ptr::null_mut())
 }
 
-/// Reports a stable ABI version so the app can reject an incompatible native library.
+/// Maps luma to UTF-16 glyphs. Unicode ramps remain compatible with Android Canvas.
+#[no_mangle]
+pub extern "system" fn Java_dev_asciiwall_RustCore_nativeMapGlyphs(
+    mut env: JNIEnv,
+    _class: JClass,
+    luma: JByteArray,
+    ramp: JString,
+    contrast: f32,
+    brightness: f32,
+    invert: jboolean,
+) -> jcharArray {
+    let result = (|| {
+        let values = env.convert_byte_array(luma).ok()?;
+        let ramp_text: String = env.get_string(&ramp).ok()?.into();
+        let glyphs: Vec<u16> = ramp_text.encode_utf16().collect();
+        if glyphs.is_empty() {
+            return None;
+        }
+        let last = glyphs.len() - 1;
+        let mut output = Vec::with_capacity(values.len());
+        for value in values {
+            let mut level = (value as u8) as f32 / 255.0;
+            level = ((level - 0.5) * contrast + 0.5 + brightness).clamp(0.0, 1.0);
+            if invert != JNI_FALSE {
+                level = 1.0 - level;
+            }
+            let index = (level * last as f32 + 0.5) as usize;
+            output.push(glyphs[index.min(last)]);
+        }
+        let array = env.new_char_array(output.len() as i32).ok()?;
+        env.set_char_array_region(&array, 0, &output).ok()?;
+        Some(array.into_raw())
+    })();
+    result.unwrap_or(std::ptr::null_mut())
+}
+
 #[no_mangle]
 pub extern "system" fn Java_dev_asciiwall_RustCore_nativeVersion(
     _env: JNIEnv,
