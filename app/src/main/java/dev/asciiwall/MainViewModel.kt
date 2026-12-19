@@ -15,6 +15,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import org.json.JSONArray
+import org.json.JSONObject
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx: Application get() = getApplication()
@@ -30,6 +32,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var style by mutableStateOf(RenderSettings.fromJson(prefs.getString(PREF_STYLE, null)))
         private set
     var selectedPreset by mutableIntStateOf(-1)
+        private set
+    var savedPresets by mutableStateOf(loadSavedPresets())
         private set
     var scanProgress by mutableStateOf<Float?>(null)
         private set
@@ -56,6 +60,37 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun randomizeStyle() {
         updateStyle(Looks.randomPreset(style))
+    }
+
+    fun saveCurrentPreset() {
+        val updated = (savedPresets + ("Мой стиль ${savedPresets.size + 1}" to style)).takeLast(12)
+        savedPresets = updated
+        val array = JSONArray()
+        updated.forEach { (name, settings) ->
+            array.put(JSONObject().put("name", name).put("settings", JSONObject(settings.toJson())))
+        }
+        prefs.edit().putString(PREF_CUSTOM_PRESETS, array.toString()).apply()
+        message = "Стиль сохранён в «Мои пресеты»"
+    }
+
+    fun applySavedPreset(index: Int) {
+        val preset = savedPresets.getOrNull(index) ?: return
+        updateStyle(preset.second)
+    }
+
+    private fun loadSavedPresets(): List<Pair<String, RenderSettings>> {
+        return try {
+            val array = JSONArray(prefs.getString(PREF_CUSTOM_PRESETS, "[]"))
+            buildList {
+                for (i in 0 until array.length()) {
+                    val item = array.optJSONObject(i) ?: continue
+                    val settings = item.optJSONObject("settings") ?: continue
+                    add(item.optString("name", "Мой стиль") to RenderSettings.fromJson(settings.toString()))
+                }
+            }
+        } catch (_: Throwable) {
+            emptyList()
+        }
     }
 
     fun pick(u: Uri) {
