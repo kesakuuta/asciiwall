@@ -687,7 +687,7 @@ private fun ActionBar(vm: MainViewModel, isPhoto: Boolean, onWallpaper: () -> Un
                     ) { Text("На обои") }
                     FilledTonalButton(
                         onClick = onExport,
-                        enabled = !vm.busy,
+                        enabled = outputReady,
                         modifier = Modifier.weight(1f).height(52.dp),
                     ) { Text(if (isPhoto) "В PNG" else "В MP4") }
                 }
