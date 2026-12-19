@@ -454,7 +454,7 @@ private fun StyleTab(vm: MainViewModel) {
         )
         OutlinedTextField(
             value = s.customGlyphs,
-            onValueChange = { vm.updateStyle(s.copy(customGlyphs = it.take(2000))) },
+            onValueChange = { vm.updateStyle(s.copy(customGlyphs = GlyphPacks.splitGraphemes(it).take(500).joinToString(""))) },
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Мой набор символов") },
             placeholder = { Text("😀✨🔥░▒▓█あ漢字") },
@@ -653,6 +653,15 @@ private fun ActionBar(vm: MainViewModel, isPhoto: Boolean, onWallpaper: () -> Un
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.navigationBarsPadding().padding(16.dp)) {
             val ep = vm.exportProgress
+            val outputReady = !vm.busy && (isPhoto || !vm.needsRender)
+            if (vm.needsRender && !isPhoto && ep == null) {
+                Text(
+                    "есть неприменённые параметры. сначала нажми «Рендер заново» во вкладке «Видео».",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
             if (ep != null) {
                 Row(
                     Modifier.fillMaxWidth().height(52.dp),
@@ -673,7 +682,7 @@ private fun ActionBar(vm: MainViewModel, isPhoto: Boolean, onWallpaper: () -> Un
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(
                         onClick = onWallpaper,
-                        enabled = !vm.busy,
+                        enabled = outputReady,
                         modifier = Modifier.weight(1f).height(52.dp),
                     ) { Text("На обои") }
                     FilledTonalButton(
