@@ -10,6 +10,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
+import kotlin.random.Random
 
 /** Ширина символа / высота символа в моноширинном шрифте. */
 const val CELL_ASPECT = 0.55f
@@ -84,6 +85,47 @@ object Looks {
 
     val paletteNames = listOf("Белый", "Фосфор", "Янтарь", "Лёд", "Цвет видео")
     const val PALETTE_ORIGINAL = 4
+
+    // Android-friendly adaptations of ASCII Render's looks. Effects that need
+    // raw video pixels (edge maps, trails, thermal LUT) are intentionally not
+    // faked here; these presets use controls the native renderer actually has.
+    val presetNames = listOf(
+        "xand0dev", "Reference", "Blood", "Chrome", "Matrix",
+        "Red rain", "Echo", "Pixel terminal", "Thermal", "Braille",
+        "Halftone", "Newspaper", "Terminal", "Amber CRT", "Ice",
+        "Neon", "Ghost", "Blocks", "Binary", "Dense 4K",
+    )
+
+    fun preset(index: Int, current: RenderSettings): RenderSettings {
+        val base = current.copy(brightness = 0f, invert = false)
+        return when (index.coerceIn(presetNames.indices)) {
+            0 -> base.copy(charset = 1, palette = 1, contrast = 1.55f, glow = 0.75f)
+            1 -> RenderSettings()
+            2 -> base.copy(charset = 1, palette = 2, contrast = 1.75f, brightness = -0.04f, glow = 0.9f)
+            3 -> base.copy(charset = 1, palette = 0, contrast = 1.8f, brightness = -0.08f, glow = 0.35f)
+            4 -> base.copy(charset = 4, palette = 1, contrast = 1.45f, glow = 0.8f)
+            5 -> base.copy(charset = 1, palette = 2, contrast = 1.4f, glow = 0.85f)
+            6 -> base.copy(charset = 1, palette = 4, contrast = 1.35f, glow = 1f)
+            7 -> base.copy(charset = 0, palette = 1, contrast = 1.3f, glow = 0.65f)
+            8 -> base.copy(charset = 3, palette = 2, contrast = 1.55f, glow = 0.6f)
+            9 -> base.copy(charset = 3, palette = 0, contrast = 1.3f, invert = true, glow = 0f)
+            10 -> base.copy(charset = 3, palette = 0, contrast = 1.45f, invert = true, glow = 0f)
+            11 -> base.copy(charset = 1, palette = 0, contrast = 1.5f, invert = true, glow = 0f)
+            12 -> base.copy(charset = 0, palette = 0, contrast = 1.2f, glow = 0.15f)
+            13 -> base.copy(charset = 0, palette = 2, contrast = 1.35f, glow = 0.7f)
+            14 -> base.copy(charset = 1, palette = 3, contrast = 1.45f, glow = 0.85f)
+            15 -> base.copy(charset = 1, palette = 2, contrast = 1.6f, glow = 1f)
+            16 -> base.copy(charset = 0, palette = 3, contrast = 1.2f, brightness = 0.08f, glow = 0.6f)
+            17 -> base.copy(charset = 2, palette = 0, contrast = 1.3f, glow = 0.25f)
+            18 -> base.copy(charset = 4, palette = 3, contrast = 1.55f, glow = 0.55f)
+            else -> base.copy(charset = 1, palette = 4, contrast = 1.65f, glow = 0.4f)
+        }
+    }
+
+    fun randomPreset(current: RenderSettings): RenderSettings {
+        val index = Random.nextInt(presetNames.size)
+        return preset(index, current)
+    }
     val paletteColors = intArrayOf(
         0xFFE8EAE6.toInt(),
         0xFF6BF2A0.toInt(),
