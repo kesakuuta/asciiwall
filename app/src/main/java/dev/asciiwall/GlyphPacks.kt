@@ -54,7 +54,9 @@ object GlyphPacks {
         val custom = splitGraphemes(settings.customGlyphs)
             .filter { it.isNotEmpty() }
             .distinct()
-        if (custom.isNotEmpty()) return custom
+        if (custom.isNotEmpty()) {
+            return if (custom.first() == " " || custom.first() == "　") custom else listOf(" ") + custom
+        }
         val pack = get(settings.glyphPackId)
         return if (pack.id == "english") {
             splitGraphemes(Looks.ramps[settings.charset.coerceIn(0, Looks.ramps.lastIndex)])
