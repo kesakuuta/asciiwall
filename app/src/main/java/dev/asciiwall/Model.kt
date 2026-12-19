@@ -75,7 +75,7 @@ data class RenderSettings(
                     glyphPackId = j.optString("glyphPackId", d.glyphPackId).let { id ->
                         if (GlyphPacks.all.any { it.id == id }) id else "english"
                     },
-                    customGlyphs = GlyphPacks.splitGraphemes(j.optString("customGlyphs", d.customGlyphs)).take(500).joinToString(""),
+                    customGlyphs = GlyphPacks.splitGraphemes(j.optString("customGlyphs", d.customGlyphs)).filter { it in GlyphPacks.splitGraphemes(GlyphPacks.SYMBOL_GLYPHS) }.joinToString(""),
                 )
             } catch (e: Exception) {
                 RenderSettings()
