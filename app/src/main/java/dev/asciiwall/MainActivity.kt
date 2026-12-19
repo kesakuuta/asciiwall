@@ -311,13 +311,46 @@ private fun StyleCard(vm: MainViewModel) {
 @Composable
 private fun ScanCard(vm: MainViewModel) {
     val p = vm.params
+    var experimental120 by remember { mutableStateOf(false) }
+    val maxFps = if (experimental120) 120 else 60
     SectionCard("Сканирование") {
         LabeledSlider("Детализация (столбцов)", "${p.cols}", p.cols.toFloat(), 40f..140f, steps = 9, enabled = !vm.busy) {
             vm.params = p.copy(cols = ((it / 10f).roundToInt() * 10))
         }
-        LabeledSlider("Кадров в секунду", "${p.fps}", p.fps.toFloat(), 8f..30f, steps = 21, enabled = !vm.busy) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("120 FPS (экспериментально)", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    "может греть телефон и пропускать кадры",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = experimental120,
+                enabled = !vm.busy,
+                onCheckedChange = {
+                    experimental120 = it
+                    if (!it && vm.params.fps > 60) vm.params = vm.params.copy(fps = 60)
+                },
+            )
+        }
+        LabeledSlider(
+            "Кадров в секунду",
+            "${p.fps}",
+            p.fps.coerceAtMost(maxFps).toFloat(),
+            8f..maxFps.toFloat(),
+            steps = maxFps - 9,
+            enabled = !vm.busy,
+        ) {
             vm.params = p.copy(fps = it.roundToInt())
         }
+        Text(
+            if (experimental120) "режим 120 FPS включён. результат зависит от частоты экрана, декодера и нагрузки."
+            else "доступно до 60 FPS.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         LabeledSlider("Длительность, с", "${p.seconds}", p.seconds.toFloat(), 3f..30f, steps = 26, enabled = !vm.busy) {
             vm.params = p.copy(seconds = it.roundToInt())
         }
