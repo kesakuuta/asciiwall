@@ -24,12 +24,12 @@ class AsciiRenderer(
     private val outW: Int,
     private val outH: Int,
     private val glyphPack: GlyphPack = GlyphPacks.get(settings.glyphPackId),
-    typeface: Typeface = Typeface.MONOSPACE,
+    glyphTypeface: Typeface = Typeface.MONOSPACE,
 ) {
     private val bg = 0xFF050706.toInt()
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = typeface
+        typeface = glyphTypeface
         textAlign = Paint.Align.CENTER
     }
     private val rectPaint = Paint()
