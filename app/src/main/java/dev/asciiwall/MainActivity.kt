@@ -273,6 +273,13 @@ private fun ChipRow(options: List<String>, selected: Int, onSelect: (Int) -> Uni
 private fun StyleCard(vm: MainViewModel) {
     val s = vm.style
     SectionCard("Стиль") {
+        Text("Пресеты", style = MaterialTheme.typography.labelLarge)
+        ChipRow(Looks.presetNames, -1) { vm.applyPreset(it) }
+        OutlinedButton(
+            onClick = { vm.randomizeStyle() },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Случайный стиль") }
+
         Text("Символы", style = MaterialTheme.typography.labelLarge)
         ChipRow(Looks.charsetNames, s.charset) { vm.updateStyle(s.copy(charset = it)) }
         Text("Цвет", style = MaterialTheme.typography.labelLarge)
