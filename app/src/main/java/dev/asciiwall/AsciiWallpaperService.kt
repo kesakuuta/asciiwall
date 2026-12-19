@@ -1,37 +1,69 @@
 package dev.asciiwall
 
 import android.content.Context
+import android.graphics.Canvas
 import android.os.Handler
-import android.os.Looper
+import android.os.HandlerThread
+import android.os.Process
+import android.os.SystemClock
 import android.service.wallpaper.WallpaperService
+import android.util.Log
 import android.view.SurfaceHolder
 import java.io.File
+import kotlin.math.max
 import kotlin.math.min
 
-/** Живые обои: крутят сохранённый ASCII-клип по кругу, пока экран виден. */
+/**
+ * Live wallpaper renderer. Rendering stays off the app/UI thread and never
+ * resizes the framework-owned Surface.
+ */
 class AsciiWallpaperService : WallpaperService() {
 
     override fun onCreateEngine(): Engine = AsciiEngine()
 
     private inner class AsciiEngine : Engine() {
-        private val handler = Handler(Looper.getMainLooper())
+        private val renderThread = HandlerThread(
+            "ascii-wallpaper-render",
+            Process.THREAD_PRIORITY_DISPLAY,
+        ).apply { start() }
+        private val renderHandler = Handler(renderThread.looper)
+
+        @Volatile private var visible = false
+        @Volatile private var surfaceReady = false
+        @Volatile private var surfaceWidth = 0
+        @Volatile private var surfaceHeight = 0
+
+        // These fields are owned exclusively by renderThread.
         private var clip: AsciiClip? = null
         private var renderer: AsciiRenderer? = null
-        private var loadedStamp = -1L
+        private var loadedStamp = Long.MIN_VALUE
         private var loading = false
-        private var w = 0
-        private var h = 0
+        private var renderWidth = 0
+        private var renderHeight = 0
         private var frame = 0
-        private var visible = false
-        private var scaled = false
-        private var hw = true
+        private var playbackStartNs = 0L
+        private var nextFrameAtNs = 0L
 
         private val tick = object : Runnable {
             override fun run() {
+                if (!visible || !surfaceReady) return
                 drawFrame()
-                if (visible) {
-                    val fps = clip?.fps ?: 15f
-                    handler.postDelayed(this, (1000f / fps).toLong())
+
+                val current = clip
+                if (visible && surfaceReady && current != null && current.frameCount > 0) {
+                    val fps = current.fps.coerceIn(1f, MAX_WALLPAPER_FPS.toFloat())
+                    val intervalNs = (1_000_000_000.0 / fps).toLong().coerceAtLeast(1L)
+                    val nowNs = SystemClock.elapsedRealtimeNanos()
+                    if (nextFrameAtNs == 0L || nowNs - nextFrameAtNs > intervalNs * 2) {
+                        nextFrameAtNs = nowNs + intervalNs
+                    } else {
+                        nextFrameAtNs += intervalNs
+                    }
+                    // Handler uses millisecond deadlines. Rounding up avoids
+                    // scheduling earlier than the intended 60/120 Hz deadline.
+                    val delayMs = ((nextFrameAtNs - SystemClock.elapsedRealtimeNanos())
+                        .coerceAtLeast(0L) + 999_999L) / 1_000_000L
+                    renderHandler.postDelayed(this, delayMs)
                 }
             }
         }
@@ -43,11 +75,22 @@ class AsciiWallpaperService : WallpaperService() {
 
         private fun rebuildRenderer() {
             val c = clip
-            if (c == null || w <= 0 || h <= 0) {
+            val width = surfaceWidth
+            val height = surfaceHeight
+            if (c == null || width <= 0 || height <= 0) {
                 renderer = null
                 return
             }
-            renderer = AsciiRenderer(c, style(), w, h)
+
+            val shortSide = min(width, height)
+            val scale = if (shortSide > MAX_RENDER_SHORT_SIDE) {
+                MAX_RENDER_SHORT_SIDE.toFloat() / shortSide
+            } else {
+                1f
+            }
+            renderWidth = max(1, (width * scale).toInt())
+            renderHeight = max(1, (height * scale).toInt())
+            renderer = AsciiRenderer(c, style(), renderWidth, renderHeight)
             frame = 0
         }
 
@@ -60,79 +103,125 @@ class AsciiWallpaperService : WallpaperService() {
             }
             if (loading) return
             loading = true
-            Thread {
-                val c = AsciiClip.load(file)
-                handler.post {
+            Thread({
+                val loaded = try {
+                    AsciiClip.load(file)
+                } catch (t: Throwable) {
+                    Log.e(TAG, "Unable to load saved ASCII clip", t)
+                    null
+                }
+                renderHandler.post {
                     loading = false
                     loadedStamp = stamp
-                    clip = c
+                    clip = loaded
                     rebuildRenderer()
-                    if (visible) {
-                        handler.removeCallbacks(tick)
-                        handler.post(tick)
+                    if (visible && surfaceReady) restartLoop()
+                    if (loaded == null) {
+                        Log.e(TAG, "No valid wallpaper clip found at ${file.absolutePath}")
                     }
                 }
-            }.start()
+            }, "ascii-wallpaper-load").start()
+        }
+
+        private fun restartLoop() {
+            renderHandler.removeCallbacks(tick)
+            nextFrameAtNs = 0L
+            playbackStartNs = SystemClock.elapsedRealtimeNanos()
+            if (visible && surfaceReady) renderHandler.post(tick)
         }
 
         override fun onSurfaceCreated(holder: SurfaceHolder) {
             super.onSurfaceCreated(holder)
-            reload()
+            surfaceReady = true
+            renderHandler.post {
+                reload()
+                rebuildRenderer()
+                restartLoop()
+            }
         }
 
-        override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        override fun onSurfaceChanged(
+            holder: SurfaceHolder,
+            format: Int,
+            width: Int,
+            height: Int,
+        ) {
             super.onSurfaceChanged(holder, format, width, height)
-            // Рисуем в уменьшенном буфере — экономит батарею, система растянет сама.
-            val shortSide = min(width, height)
-            if (!scaled && shortSide > 800) {
-                scaled = true
-                val s = 720f / shortSide
-                holder.setFixedSize((width * s).toInt(), (height * s).toInt())
-                return
+            surfaceWidth = width
+            surfaceHeight = height
+            renderHandler.post {
+                rebuildRenderer()
+                restartLoop()
             }
-            w = width
-            h = height
-            rebuildRenderer()
-            drawFrame()
         }
 
         override fun onVisibilityChanged(visible: Boolean) {
             this.visible = visible
-            handler.removeCallbacks(tick)
-            if (visible) {
-                reload()
-                handler.post(tick)
+            renderHandler.post {
+                if (visible) {
+                    reload()
+                    restartLoop()
+                } else {
+                    renderHandler.removeCallbacks(tick)
+                    nextFrameAtNs = 0L
+                }
             }
         }
 
         override fun onSurfaceDestroyed(holder: SurfaceHolder) {
-            visible = false
-            handler.removeCallbacks(tick)
+            surfaceReady = false
+            renderHandler.post {
+                renderHandler.removeCallbacks(tick)
+                nextFrameAtNs = 0L
+            }
             super.onSurfaceDestroyed(holder)
         }
 
         override fun onDestroy() {
             visible = false
-            handler.removeCallbacks(tick)
+            surfaceReady = false
+            renderHandler.removeCallbacksAndMessages(null)
+            renderThread.quitSafely()
             super.onDestroy()
         }
 
         private fun drawFrame() {
             val r = renderer ?: return
             val c = clip ?: return
-            val holder = surfaceHolder
-            val canvas = try {
-                if (hw) holder.surface.lockHardwareCanvas() else holder.lockCanvas()
-            } catch (e: Exception) {
-                hw = false
-                try { holder.lockCanvas() } catch (e2: Exception) { null }
-            } ?: return
+            if (c.frameCount <= 0 || renderWidth <= 0 || renderHeight <= 0) return
+
+            // Derive the frame from elapsed time instead of incrementing by one.
+            // Slow frames are skipped rather than making the wallpaper drift behind real time.
+            val elapsedNs = (SystemClock.elapsedRealtimeNanos() - playbackStartNs).coerceAtLeast(0L)
+            frame = ((elapsedNs.toDouble() * c.fps / 1_000_000_000.0).toLong() % c.frameCount).toInt()
+
+            var canvas: Canvas? = null
             try {
+                canvas = surfaceHolder.lockCanvas() ?: return
+                val save = canvas.save()
+                canvas.scale(
+                    canvas.width.toFloat() / renderWidth,
+                    canvas.height.toFloat() / renderHeight,
+                )
                 r.draw(canvas, frame)
+                canvas.restoreToCount(save)
+            } catch (t: Throwable) {
+                Log.e(TAG, "Wallpaper frame rendering failed", t)
             } finally {
-                if (hw) holder.surface.unlockCanvasAndPost(canvas) else holder.unlockCanvasAndPost(canvas)
+                if (canvas != null) {
+                    try {
+                        surfaceHolder.unlockCanvasAndPost(canvas)
+                    } catch (t: Throwable) {
+                        Log.w(TAG, "Unable to post wallpaper frame", t)
+                    }
+                }
             }
-            frame = (frame + 1) % c.frameCount
         }
+    }
+
+    companion object {
+        private const val TAG = "AsciiWallpaper"
+        private const val MAX_RENDER_SHORT_SIDE = 540
+        private const val MAX_WALLPAPER_FPS = 120
     }
 }
