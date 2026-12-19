@@ -33,6 +33,34 @@ android {
     }
 }
 
+val rustTargets = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+tasks.register("buildRustAndroid") {
+    val nativeDir = rootProject.file("native")
+    val outputDir = layout.projectDirectory.dir("src/main/jniLibs").asFile
+    doLast {
+        val pathEntries = (System.getenv("PATH") ?: "").split(File.pathSeparator)
+        val cargoNdk = pathEntries
+            .map { File(it, if (System.getProperty("os.name").startsWith("Windows")) "cargo-ndk.exe" else "cargo-ndk") }
+            .firstOrNull { it.isFile }
+        if (cargoNdk == null) {
+            logger.warn("cargo-ndk not found; building with the Kotlin fallback (Rust acceleration disabled).")
+            return@doLast
+        }
+        exec {
+            workingDir = nativeDir
+            commandLine(
+                cargoNdk.absolutePath,
+                "-o", outputDir.absolutePath,
+                *rustTargets.flatMap { listOf("-t", it) }.toTypedArray(),
+                "build", "--release",
+            )
+        }
+    }
+}
+tasks.named("preBuild").configure {
+    dependsOn("buildRustAndroid")
+}
+
 dependencies {
     val bom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(bom)
