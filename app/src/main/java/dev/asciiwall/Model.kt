@@ -34,6 +34,7 @@ data class BuildParams(
     val fps: Int = 15,
     val seconds: Int = 12,
     val aspect: AspectMode = AspectMode.PHONE,
+    val cellAspect: Float = CELL_ASPECT,
 )
 
 /** Параметры внешнего вида. Применяются мгновенно, без пересканирования. */
@@ -44,6 +45,7 @@ data class RenderSettings(
     val brightness: Float = 0f,
     val invert: Boolean = false,
     val glow: Float = 0.5f,
+    val glyphPackId: String = "english",
 ) {
     fun toJson(): String = JSONObject()
         .put("charset", charset)
@@ -52,6 +54,7 @@ data class RenderSettings(
         .put("brightness", brightness.toDouble())
         .put("invert", invert)
         .put("glow", glow.toDouble())
+        .put("glyphPackId", glyphPackId)
         .toString()
 
     companion object {
@@ -67,6 +70,9 @@ data class RenderSettings(
                     brightness = j.optDouble("brightness", d.brightness.toDouble()).toFloat(),
                     invert = j.optBoolean("invert", d.invert),
                     glow = j.optDouble("glow", d.glow.toDouble()).toFloat(),
+                    glyphPackId = j.optString("glyphPackId", d.glyphPackId).let { id ->
+                        if (GlyphPacks.all.any { it.id == id }) id else "english"
+                    },
                 )
             } catch (e: Exception) {
                 RenderSettings()
@@ -100,7 +106,7 @@ object Looks {
         val base = current.copy(brightness = 0f, invert = false)
         return when (index.coerceIn(presetNames.indices)) {
             0 -> base.copy(charset = 1, palette = 1, contrast = 1.55f, glow = 0.75f)
-            1 -> RenderSettings()
+            1 -> base.copy(charset = 0, palette = 1, contrast = 1.2f, glow = 0.5f)
             2 -> base.copy(charset = 1, palette = 2, contrast = 1.75f, brightness = -0.04f, glow = 0.9f)
             3 -> base.copy(charset = 1, palette = 0, contrast = 1.8f, brightness = -0.08f, glow = 0.35f)
             4 -> base.copy(charset = 4, palette = 1, contrast = 1.45f, glow = 0.8f)
