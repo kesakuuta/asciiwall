@@ -385,15 +385,20 @@ private fun StyleTab(vm: MainViewModel) {
         GlyphPacks.all.forEach { pack ->
             val installed = pack.id in vm.installedGlyphPacks
             val progress = vm.glyphPackProgress[pack.id]
+            val downloading = pack.id in vm.glyphPackProgress
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(pack.name, style = MaterialTheme.typography.titleSmall)
                     Text(pack.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (progress != null) {
-                        LinearProgressIndicator(
-                            progress = { progress ?: 0f },
-                            modifier = Modifier.fillMaxWidth().padding(top = 5.dp),
-                        )
+                    if (downloading) {
+                        if (progress != null) {
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier.fillMaxWidth().padding(top = 5.dp),
+                            )
+                        } else {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 5.dp))
+                        }
                     }
                 }
                 if (s.glyphPackId == pack.id) {
