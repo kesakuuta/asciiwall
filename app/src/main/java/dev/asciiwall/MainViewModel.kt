@@ -44,6 +44,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putString(PREF_STYLE, s.toJson()).apply()
     }
 
+    fun applyPreset(index: Int) {
+        updateStyle(Looks.preset(index, style))
+    }
+
+    fun randomizeStyle() {
+        updateStyle(Looks.randomPreset(style))
+    }
+
     fun pick(u: Uri) {
         uri = u
         scan()
