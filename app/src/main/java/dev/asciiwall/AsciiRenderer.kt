@@ -110,7 +110,7 @@ class AsciiRenderer(
         val s = settings
         val idx = s.charset.coerceIn(0, Looks.ramps.lastIndex)
         ramp = GlyphPacks.glyphsFor(s)
-        blocks = glyphPack.id == "english" && s.customGlyphs.isEmpty() && idx == Looks.BLOCKS_INDEX
+        blocks = GlyphPacks.selectedIds(s) == listOf("english") && idx == Looks.BLOCKS_INDEX
         val base = Looks.paletteColors[s.palette.coerceIn(0, Looks.paletteColors.lastIndex)]
         val br = (base shr 16) and 255
         val bgc = (base shr 8) and 255
