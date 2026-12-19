@@ -312,8 +312,12 @@ private fun StatusLine(vm: MainViewModel) {
 @Composable
 private fun AsciiView(clip: AsciiClip, style: RenderSettings, modifier: Modifier) {
     var size by remember { mutableStateOf(IntSize.Zero) }
-    val renderer = remember(clip, size) {
-        if (size.width > 0 && size.height > 0) AsciiRenderer(clip, style, size.width, size.height) else null
+    val ctx = LocalContext.current
+    val renderer = remember(clip, size, style.glyphPackId) {
+        if (size.width > 0 && size.height > 0) {
+            val pack = GlyphPacks.get(style.glyphPackId)
+            AsciiRenderer(clip, style, size.width, size.height, pack, GlyphPacks.typeface(ctx, pack.id))
+        } else null
     }
     var frame by remember(clip) { mutableIntStateOf(0) }
 
@@ -377,8 +381,45 @@ private fun StyleTab(vm: MainViewModel) {
             ChipRow(vm.savedPresets.map { it.first }, -1) { vm.applySavedPreset(it) }
         }
     }
-    Group("Символы") {
-        ChipRow(Looks.charsetNames, s.charset) { vm.updateStyle(s.copy(charset = it)) }
+    Group("Язык символов") {
+        GlyphPacks.all.forEach { pack ->
+            val installed = pack.id in vm.installedGlyphPacks
+            val progress = vm.glyphPackProgress[pack.id]
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(pack.name, style = MaterialTheme.typography.titleSmall)
+                    Text(pack.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (progress != null) {
+                        LinearProgressIndicator(
+                            progress = { progress ?: 0f },
+                            modifier = Modifier.fillMaxWidth().padding(top = 5.dp),
+                        )
+                    }
+                }
+                if (s.glyphPackId == pack.id) {
+                    Text("выбран", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                } else if (installed) {
+                    TextButton(onClick = { vm.updateStyle(s.copy(glyphPackId = pack.id)) }) { Text("выбрать") }
+                } else {
+                    TextButton(onClick = { vm.downloadGlyphPack(pack.id) }, enabled = progress == null) {
+                        Text(if (progress == null) "загрузить" else "загрузка")
+                    }
+                }
+                if (installed && pack.id != "english" && s.glyphPackId != pack.id) {
+                    TextButton(onClick = { vm.removeGlyphPack(pack.id) }) { Text("удалить") }
+                }
+            }
+        }
+        Text(
+            "языковые наборы используют собственную шкалу символов и ширину ячейки. шрифт хранится локально после загрузки.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    if (s.glyphPackId == "english") {
+        Group("Символы") {
+            ChipRow(Looks.charsetNames, s.charset) { vm.updateStyle(s.copy(charset = it)) }
+        }
     }
     Group("Цвет  ·  ${Looks.paletteNames[s.palette]}") {
         PaletteRow(s.palette) { vm.updateStyle(s.copy(palette = it)) }
