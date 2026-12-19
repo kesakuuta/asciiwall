@@ -7,31 +7,27 @@ Android-приложение: берёт видео, превращает в ASC
 
 ## Как собрать APK через GitHub
 
-1. Создай пустой репозиторий, залей содержимое этой папки (вместе с `.github`).
-2. Открой вкладку **Actions** → workflow **Build APK** (запустится сам после push, либо **Run workflow**).
-3. По окончании скачай артефакт `AsciiWall-debug-apk`, внутри `app-debug.apk`.
+1. Открой вкладку **Actions** → workflow **Build APK**.
+2. По окончании скачай артефакт `AsciiWall-debug-apk`, внутри `app-debug.apk`.
 
-Gradle wrapper не нужен: workflow сам ставит Gradle 8.11.1 и JDK 17.
+Workflow ставит JDK, Gradle, Android NDK и Rust targets, затем собирает Rust JNI-библиотеки для ARM64, ARMv7 и x86_64 вместе с APK.
 
-## Как пользоваться
+## Архитектура
 
-1. «Выбрать видео» — приложение сканирует кадры (одно видео → один раз).
-2. Стиль (символы, цвет, контраст, свечение) меняется мгновенно, без пересканирования.
-3. Детализация, fps, длительность и формат кадра требуют «Пересканировать».
-4. «Поставить на обои» — откроется системный выбор живых обоев. После смены стиля или видео нажми кнопку ещё раз.
-5. «Сохранить MP4» — файл появится в галерее.
+- `native/` — Rust core, JNI ABI и горячие циклы обработки пикселей.
+- `RustCore.kt` — JNI bridge с идентичным Kotlin fallback.
+- `ClipBuilder` — Android MediaMetadataRetriever пока декодирует/масштабирует кадры; Rust упаковывает пиксели в формат ASCII-клипа.
+- `AsciiRenderer` — пока Kotlin/Android Canvas; следующий этап миграции — вычисление глифов, палитры и эффектов в Rust.
+- `Mp4Exporter` — Android MediaCodec/MediaMuxer; H.264 аппаратно кодирует Android.
+- `AsciiWallpaperService` и Compose UI — Android lifecycle/UI.
 
-## Устройство
+## Сборка
 
-- `ClipBuilder` — видео → кадры сетки (яркость + RGB на ячейку), сохраняет в `AsciiClip`.
-- `AsciiRenderer` — единый рендер сетки на любой `Canvas` (превью, обои, кодер) + bloom через цепочку уменьшенных буферов.
-- `Mp4Exporter` — `MediaCodec` (Surface) + `MediaMuxer`, AAC копируется без перекодирования.
-- `AsciiWallpaperService` — `WallpaperService`, рисует в буфер 720 px по короткой стороне, чтобы не жрать батарею.
-- UI — Jetpack Compose + Material 3.
+Если `cargo-ndk` доступен в PATH, Gradle собирает Rust-библиотеки автоматически. Если его нет, приложение собирается с Kotlin fallback без Rust-ускорения. Для полного native build нужны Rust targets `aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android` и Android NDK.
 
 ## Ограничения
 
-- Звук копируется только если он AAC (почти всегда так для видео с телефона).
+- Звук копируется только если он AAC.
 - Экспорт идёт, пока приложение на экране; при сворачивании система может его прибить.
 - minSdk 29 (Android 10).
 
@@ -41,5 +37,3 @@ Gradle wrapper не нужен: workflow сам ставит Gradle 8.11.1 и JD
   [uvazhaemiygit/ascii-live-wallpaper](https://github.com/uvazhaemiygit/ascii-live-wallpaper).
 - The 20-look preset collection is an Android-native adaptation inspired by
   [xand0dev/ascii-render](https://github.com/xand0dev/ascii-render) (MIT).
-  Presets are mapped to the controls supported by this renderer; browser-only
-  export and editing features are not included.
