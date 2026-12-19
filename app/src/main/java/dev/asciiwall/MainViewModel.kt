@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -15,6 +16,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import org.json.JSONArray
+import org.json.JSONObject
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx: Application get() = getApplication()
@@ -31,6 +34,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var params by mutableStateOf(BuildParams())
         private set
     var style by mutableStateOf(RenderSettings.fromJson(prefs.getString(PREF_STYLE, null)))
+        private set
+    var selectedPreset by mutableIntStateOf(-1)
+        private set
+    var savedPresets by mutableStateOf(loadSavedPresets())
         private set
     var scanProgress by mutableStateOf<Float?>(null)
         private set
@@ -49,7 +56,52 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateStyle(s: RenderSettings) {
         style = s
+        selectedPreset = -1
         prefs.edit().putString(PREF_STYLE, s.toJson()).apply()
+    }
+
+    fun applyPreset(index: Int) {
+        style = Looks.preset(index, style)
+        selectedPreset = index
+        prefs.edit().putString(PREF_STYLE, style.toJson()).apply()
+    }
+
+    fun randomizeStyle() {
+        updateStyle(Looks.randomPreset(style))
+    }
+
+    fun saveCurrentPreset() {
+        val nextNumber = (savedPresets.mapNotNull {
+            it.first.substringAfterLast(" ").toIntOrNull()
+        }.maxOrNull() ?: 0) + 1
+        val updated = (savedPresets + ("Мой стиль $nextNumber" to style)).takeLast(12)
+        savedPresets = updated
+        val array = JSONArray()
+        updated.forEach { (name, settings) ->
+            array.put(JSONObject().put("name", name).put("settings", JSONObject(settings.toJson())))
+        }
+        prefs.edit().putString(PREF_CUSTOM_PRESETS, array.toString()).apply()
+        message = "Стиль сохранён в «Мои пресеты»"
+    }
+
+    fun applySavedPreset(index: Int) {
+        val preset = savedPresets.getOrNull(index) ?: return
+        updateStyle(preset.second)
+    }
+
+    private fun loadSavedPresets(): List<Pair<String, RenderSettings>> {
+        return try {
+            val array = JSONArray(prefs.getString(PREF_CUSTOM_PRESETS, "[]"))
+            buildList {
+                for (i in 0 until array.length()) {
+                    val item = array.optJSONObject(i) ?: continue
+                    val settings = item.optJSONObject("settings") ?: continue
+                    add(item.optString("name", "Мой стиль") to RenderSettings.fromJson(settings.toString()))
+                }
+            }
+        } catch (_: Throwable) {
+            emptyList()
+        }
     }
 
     /** Параметры сканирования: после паузы 600 мс видео пересканируется само. */
