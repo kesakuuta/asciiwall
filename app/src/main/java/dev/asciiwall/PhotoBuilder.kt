@@ -33,7 +33,7 @@ object PhotoBuilder {
                     (info.size.height * scale).roundToInt().coerceAtLeast(1),
                 )
             }
-            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE)
             decoder.isMutableRequired = true
         }
 
