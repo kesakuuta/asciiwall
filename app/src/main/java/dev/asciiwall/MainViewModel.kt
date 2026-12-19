@@ -23,7 +23,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx: Application get() = getApplication()
     private val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val initialStyle: RenderSettings = RenderSettings.fromJson(prefs.getString(PREF_STYLE, null)).let {
-        if (GlyphPacks.isInstalled(ctx, it.glyphPackId)) it else it.copy(glyphPackId = "english")
+        if (GlyphPacks.selectedIds(it).all { id -> GlyphPacks.isInstalled(ctx, id) }) it else it.copy(glyphPackId = "english")
     }
 
     val demo: AsciiClip by lazy { Demo.clip() }
@@ -103,7 +103,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun removeGlyphPack(id: String) {
         if (id == "english") return
-        if (style.glyphPackId == id) updateStyle(style.copy(glyphPackId = "english"))
+        if (id in GlyphPacks.selectedIds(style)) {
+            val remaining = GlyphPacks.selectedIds(style).filterNot { it == id }
+            updateStyle(style.copy(glyphPackId = remaining.joinToString(",").ifBlank { "english" }))
+        }
         GlyphPacks.delete(ctx, id)
         installedGlyphPacks = installedGlyphPacks - id
         message = "Набор удалён"
@@ -129,7 +132,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun applySavedPreset(index: Int) {
         val preset = savedPresets.getOrNull(index) ?: return
-        if (preset.second.glyphPackId !in installedGlyphPacks) {
+        if (GlyphPacks.selectedIds(preset.second).any { it !in installedGlyphPacks }) {
             message = "Сначала загрузите набор «${GlyphPacks.get(preset.second.glyphPackId).name}»"
             return
         }
