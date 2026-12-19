@@ -47,7 +47,13 @@ object GlyphPacks {
 
     fun mergeGlyphs(current: String, additions: String): String {
         val merged = (splitGraphemes(current) + splitGraphemes(additions)).distinct()
-        return merged.joinToString("").take(2000)
+        return merged.take(500).joinToString("")
+    }
+
+    fun toggleGlyph(current: String, glyph: String): String {
+        val selected = splitGraphemes(current).toMutableList()
+        if (glyph in selected) selected.removeAll { it == glyph } else selected.add(glyph)
+        return selected.take(500).joinToString("")
     }
 
     fun glyphsFor(settings: RenderSettings): List<String> {
