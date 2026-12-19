@@ -25,7 +25,6 @@ data class GlyphPack(
 
 object GlyphPacks {
     const val SYMBOL_GLYPHS = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
-    const val LATIN_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 
     fun splitGraphemes(value: String): List<String> {
         val iterator = BreakIterator.getCharacterInstance(Locale.ROOT)
@@ -59,14 +58,12 @@ object GlyphPacks {
             .ifEmpty { listOf("english") }
 
     fun primaryId(settings: RenderSettings): String =
-        selectedIds(settings).firstOrNull { it != "english" } ?: "english"
+        selectedIds(settings).firstOrNull { it != "english" && it != "symbols" } ?: "english"
 
     fun glyphsFor(settings: RenderSettings): List<String> {
         val combined = selectedIds(settings).flatMap { id ->
-            if (id == "english") {
-                splitGraphemes(Looks.ramps[settings.charset.coerceIn(0, Looks.ramps.lastIndex)]) +
-                    splitGraphemes(LATIN_ALPHABET) + splitGraphemes(SYMBOL_GLYPHS)
-            } else get(id).glyphs
+            if (id == "english") splitGraphemes(Looks.ramps[settings.charset.coerceIn(0, Looks.ramps.lastIndex)])
+            else get(id).glyphs
         }.distinct()
         return if (combined.firstOrNull() == " " || combined.firstOrNull() == "　") combined
         else listOf(" ") + combined
@@ -79,9 +76,9 @@ object GlyphPacks {
         GlyphPack(
             id = "english",
             name = "English",
-            detail = "A–Z · a–z · цифры · пунктуация · встроенный набор",
+            detail = "ASCII · встроенный набор",
             cellAspect = CELL_ASPECT,
-            glyphs = splitGraphemes(LATIN_ALPHABET + SYMBOL_GLYPHS),
+            glyphs = emptyList(),
         ),
         GlyphPack(
             id = "japanese",
