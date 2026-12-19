@@ -22,6 +22,9 @@ import org.json.JSONObject
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx: Application get() = getApplication()
     private val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val initialStyle: RenderSettings = RenderSettings.fromJson(prefs.getString(PREF_STYLE, null)).let {
+        if (GlyphPacks.isInstalled(ctx, it.glyphPackId)) it else it.copy(glyphPackId = "english")
+    }
 
     val demo: AsciiClip by lazy { Demo.clip() }
 
@@ -31,15 +34,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var clip by mutableStateOf<AsciiClip?>(null)
         private set
-    var params by mutableStateOf(
-        BuildParams(
-            cellAspect = GlyphPacks.get(
-                RenderSettings.fromJson(prefs.getString(PREF_STYLE, null)).glyphPackId,
-            ).cellAspect,
-        ),
-    )
+    var params by mutableStateOf(BuildParams(cellAspect = GlyphPacks.get(initialStyle.glyphPackId).cellAspect))
         private set
-    var style by mutableStateOf(RenderSettings.fromJson(prefs.getString(PREF_STYLE, null)))
+    var style by mutableStateOf(initialStyle)
         private set
     var installedGlyphPacks by mutableStateOf(GlyphPacks.all.filter { GlyphPacks.isInstalled(ctx, it.id) }.map { it.id }.toSet())
         private set
@@ -130,6 +127,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun applySavedPreset(index: Int) {
         val preset = savedPresets.getOrNull(index) ?: return
+        if (preset.second.glyphPackId !in installedGlyphPacks) {
+            message = "Сначала загрузите набор «${GlyphPacks.get(preset.second.glyphPackId).name»"
+            return
+        }
         updateStyle(preset.second)
     }
 
