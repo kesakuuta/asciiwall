@@ -58,12 +58,14 @@ object GlyphPacks {
             .ifEmpty { listOf("english") }
 
     fun primaryId(settings: RenderSettings): String =
-        selectedIds(settings).firstOrNull { it != "english" && it != "symbols" } ?: "english"
+        selectedIds(settings).firstOrNull { it != "english" } ?: "english"
 
     fun glyphsFor(settings: RenderSettings): List<String> {
         val combined = selectedIds(settings).flatMap { id ->
-            if (id == "english") splitGraphemes(Looks.ramps[settings.charset.coerceIn(0, Looks.ramps.lastIndex)])
-            else get(id).glyphs
+            if (id == "english") {
+                splitGraphemes(Looks.ramps[settings.charset.coerceIn(0, Looks.ramps.lastIndex)]) +
+                    splitGraphemes(LATIN_ALPHABET) + splitGraphemes(SYMBOL_GLYPHS)
+            } else get(id).glyphs
         }.distinct()
         return if (combined.firstOrNull() == " " || combined.firstOrNull() == "　") combined
         else listOf(" ") + combined
@@ -76,16 +78,9 @@ object GlyphPacks {
         GlyphPack(
             id = "english",
             name = "English",
-            detail = "ASCII · встроенный набор",
+            detail = "A–Z · a–z · цифры · пунктуация · встроенный набор",
             cellAspect = CELL_ASPECT,
-            glyphs = emptyList(),
-        ),
-        GlyphPack(
-            id = "symbols",
-            name = "Пунктуация и знаки",
-            detail = "() [] {} <> : ; и остальные ASCII-символы",
-            cellAspect = CELL_ASPECT,
-            glyphs = splitGraphemes(SYMBOL_GLYPHS),
+            glyphs = splitGraphemes(LATIN_ALPHABET + SYMBOL_GLYPHS),
         ),
         GlyphPack(
             id = "japanese",
@@ -112,7 +107,7 @@ object GlyphPacks {
         File(File(context.filesDir, "glyph-packs/$id"), "font.ttf")
 
     fun isInstalled(context: Context, id: String): Boolean =
-        id == "english" || id == "symbols" || fontFile(context, id).let { it.isFile && it.length() > 1024L }
+        id == "english" || fontFile(context, id).let { it.isFile && it.length() > 1024L }
 
     fun typeface(context: Context, id: String): Typeface {
         if (id == "english") return Typeface.MONOSPACE
