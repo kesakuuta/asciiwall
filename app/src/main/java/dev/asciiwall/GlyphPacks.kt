@@ -6,7 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
-import java.net.URL
+import java.net.URL\nimport java.nio.file.Files\nimport java.nio.file.StandardCopyOption
 
 data class GlyphPack(
     val id: String,
@@ -31,7 +31,7 @@ object GlyphPacks {
         GlyphPack(
             id = "japanese",
             name = "日本語 · Japanese",
-            detail = "Kana + common kanji · Noto Sans JP",
+            detail = "Kana + common kanji · Noto Sans JP · SIL OFL 1.1",
             cellAspect = 1f,
             glyphs = "　・、。ー丨丶乙くしついのへとりるんかきさちにみこたてはまやあおわめぬねれ".map { it.toString() },
             fontUrl = "https://raw.githubusercontent.com/google/fonts/main/ofl/notosansjp/NotoSansJP%5Bwght%5D.ttf",
@@ -39,7 +39,7 @@ object GlyphPacks {
         GlyphPack(
             id = "chinese-simplified",
             name = "简体中文 · Chinese",
-            detail = "Common simplified Han · Noto Sans SC",
+            detail = "Common simplified Han · Noto Sans SC · SIL OFL 1.1",
             cellAspect = 1f,
             glyphs = "　丶一乙二十丁厂七卜人入八九几儿了力乃又三干于亏士工土才大丈与万上小口山巾千乞川亿个夕久么勺凡丸及".map { it.toString() },
             fontUrl = "https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf",
@@ -107,8 +107,14 @@ object GlyphPacks {
                 header[2] == 0.toByte() && header[3] == 0.toByte()) ||
                 String(header, Charsets.US_ASCII) == "OTTO"
             check(valid && temp.length() > 100_000L) { "загруженный файл не похож на TTF/OTF" }
-            if (target.exists()) target.delete()
-            check(temp.renameTo(target)) { "не удалось установить шрифт" }
+            // Ask Android's font parser to validate the complete file before replacing a working install.
+            Typeface.createFromFile(temp)
+            Files.move(
+                temp.toPath(),
+                target.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE,
+            )
             onProgress(1f)
         } catch (t: Throwable) {
             temp.delete()
