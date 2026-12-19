@@ -93,11 +93,12 @@ class AsciiRenderer(
     private var wide: Glow? = null
 
     init {
-        val gridW = clip.cols * glyphPack.cellAspect
+        val aspect = GlyphPacks.cellAspect(settings)
+        val gridW = clip.cols * aspect
         val gridH = clip.rows.toFloat()
         val scale = max(outW / gridW, outH / gridH)
         cellH = scale
-        cellW = scale * glyphPack.cellAspect
+        cellW = scale * aspect
         offX = (outW - clip.cols * cellW) / 2f
         offY = (outH - clip.rows * cellH) / 2f
         paint.textSize = cellH * 0.92f
@@ -108,8 +109,8 @@ class AsciiRenderer(
     private fun applySettings() {
         val s = settings
         val idx = s.charset.coerceIn(0, Looks.ramps.lastIndex)
-        ramp = if (glyphPack.id == "english") Looks.ramps[idx].map { it.toString() } else glyphPack.glyphs
-        blocks = glyphPack.id == "english" && idx == Looks.BLOCKS_INDEX
+        ramp = GlyphPacks.glyphsFor(s)
+        blocks = glyphPack.id == "english" && s.customGlyphs.isEmpty() && idx == Looks.BLOCKS_INDEX
         val base = Looks.paletteColors[s.palette.coerceIn(0, Looks.paletteColors.lastIndex)]
         val br = (base shr 16) and 255
         val bgc = (base shr 8) and 255
