@@ -31,7 +31,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var clip by mutableStateOf<AsciiClip?>(null)
         private set
-    var params by mutableStateOf(BuildParams())
+    var params by mutableStateOf(
+        BuildParams(
+            cellAspect = GlyphPacks.get(
+                RenderSettings.fromJson(prefs.getString(PREF_STYLE, null)).glyphPackId,
+            ).cellAspect,
+        ),
+    )
         private set
     var style by mutableStateOf(RenderSettings.fromJson(prefs.getString(PREF_STYLE, null)))
         private set
