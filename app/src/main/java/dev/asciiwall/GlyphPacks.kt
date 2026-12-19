@@ -24,7 +24,7 @@ data class GlyphPack(
 }
 
 object GlyphPacks {
-    const val SYMBOL_GLYPHS = "░▒▓█◆◇○●△▲※〒⌘⌥⌖✦✧✶✳︎∞≋≠≈∑∆"
+    const val SYMBOL_GLYPHS = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
 
     fun splitGraphemes(value: String): List<String> {
         val iterator = BreakIterator.getCharacterInstance(Locale.ROOT)
